@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🍜 MenuMate
 
-## Getting Started
+**Snap any menu. Get 3 dishes you'll love.**
 
-First, run the development server:
+Live: https://menumate-gamma.vercel.app
+
+Traveling in Korea (or anywhere) and can't read the menu? Take a photo. MenuMate reads every dish in any language, translates it, and picks the 3 that fit *you* — your spice tolerance, allergies, diet, favorite foods, dislikes and what you ordered before. The more you tap "I ordered this", the better the picks get.
+
+Built solo at **Supabase Builder Day Seoul** (2026-12-10).
+
+## How it works
+
+1. **Instant start** — Supabase Auth anonymous sign-in, no signup.
+2. **5 tap onboarding** — spice 0-3, allergies, diet, favorite food types, dislikes → `profiles` table.
+3. **Snap a menu** — photo is resized in the browser and uploaded to the private Supabase Storage bucket `menus` (`<user_id>/...`).
+4. **Edge Function `recommend`** — downloads the image, loads the profile and last 10 orders, asks OpenAI `gpt-4o` (vision, JSON mode) for every dish (original name, English name, one-line description, spice 0-3, price) plus 3 personal picks with reasons, and stores the result in `scans`.
+5. **Results** — top 3 as big cards (with the original name to show the server) and the full translated menu. "I ordered this" saves to `orders`, which feeds the next recommendation.
+6. **Food diary** — past scans and orders.
+
+## Supabase features used
+
+| Feature | Use |
+| --- | --- |
+| Auth | Anonymous sign-in |
+| Postgres + RLS | `profiles`, `scans`, `orders`, every table RLS-locked to `auth.uid()` |
+| Storage | `menus` bucket, per-user folder policies |
+| Edge Functions | `recommend` (Deno) calling GPT-4o, `OPENAI_API_KEY` as a function secret |
+
+Schema: [`supabase/migrations`](supabase/migrations) · Function: [`supabase/functions/recommend`](supabase/functions/recommend/index.ts)
+
+## Stack
+
+Next.js 15 (App Router) · Tailwind CSS 4 · Supabase · OpenAI GPT-4o · Vercel
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env.local   # fill in your Supabase URL + anon key
+npm install && npm run dev
+supabase functions deploy recommend && supabase secrets set OPENAI_API_KEY=...
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
