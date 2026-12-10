@@ -10,3 +10,13 @@ body {
   from { opacity: 0; transform: translateY(8px) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
+
+@keyframes flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes grow {
+  from { width: 0; }
+  to { width: 100%; }
+}
