@@ -83,7 +83,7 @@ function FullMenu({ scan, allergies, onOpen }: { scan: { id: string; result: Sca
         <span className={`transition ${open ? "rotate-180" : ""}`}>▾</span>
       </button>
       {open && (
-        <ul className="grid divide-y divide-stone-100 border-t border-stone-100 lg:grid-cols-2 lg:divide-y-0">
+        <ul className="grid grid-cols-1 divide-y divide-stone-100 border-t border-stone-100 lg:grid-cols-2 lg:divide-y-0">
           {result.dishes.map((d, i) => {
             const rank = result.top_picks.findIndex((p) => p.index === i);
             const pick = rank >= 0 ? result.top_picks[rank] : { index: i, reason: "" };

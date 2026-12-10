@@ -1,6 +1,7 @@
 const H = { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" };
 const UA_FOOD = /dish|food|soup|stew|cuisine|noodle|porridge|rice|pancake|dumpling|salad|bread|cake|dessert|drink|beverage|snack|sauce|curry|barbecue|kebab|sandwich|pasta|sushi|liquor|tea\b|coffee|wine|beer|spirit/i;
 const BAD_FILE = /ingredient|logo|map|diagram|raw|living|market|sign|menu|\.svg|\.png/i;
+const NOT_DISH = /paste|condiment|ingredient|species|genus|plant|animal|seasoning|spice\b|sauce/i;
 const cache = new Map<string, Promise<string | null>>();
 
 const clean = (s: string) => s.replace(/\s*\(.*?\)/g, "").trim();
@@ -9,7 +10,8 @@ async function wikiLead(title: string) {
   const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(clean(title).replace(/ /g, "_"))}`, { headers: H, signal: AbortSignal.timeout(3000) });
   if (!r.ok) return null;
   const w = await r.json();
-  return UA_FOOD.test(`${w.description ?? ""} ${w.extract?.slice(0, 200) ?? ""}`) ? w.thumbnail?.source ?? null : null;
+  const about = `${w.description ?? ""} ${w.extract?.slice(0, 200) ?? ""}`;
+  return UA_FOOD.test(about) && !NOT_DISH.test(w.description ?? "") ? w.thumbnail?.source ?? null : null;
 }
 
 async function commons(q: string) {
@@ -26,7 +28,7 @@ export function dishImage(english: string, original = "", wikiTitle = "") {
   const key = `${english}|${original}|${wikiTitle}`;
   if (!cache.has(key)) {
     cache.set(key, (async () => {
-      for (const f of [() => wikiLead(wikiTitle || english), () => commons(`${english} food`), () => (original ? commons(original) : null), () => (wikiTitle && wikiTitle !== english ? wikiLead(english) : null)]) {
+      for (const f of [() => wikiLead(english), () => (wikiTitle && wikiTitle !== english ? wikiLead(wikiTitle) : null), () => commons(`${english} food`), () => (original ? commons(original) : null)]) {
         try { const src = await f(); if (src) return src; } catch { /* next */ }
       }
       return null;
