@@ -9,7 +9,7 @@ import { wikiImage } from "@/lib/wiki";
 
 function DishImage({ dish, src, className }: { dish: Dish; src?: string; className: string }) {
   const [img, setImg] = useState<string | null | undefined>(src);
-  useEffect(() => { if (!src) wikiImage(dish.english_name).then(setImg); }, [dish.english_name, src]);
+  useEffect(() => { if (!src) wikiImage(dish.english_name, dish.original_name).then(setImg); }, [dish.english_name, src]);
   return img
     // eslint-disable-next-line @next/next/no-img-element
     ? <img src={img} alt={dish.english_name} loading="lazy" className={`${className} object-cover`} />

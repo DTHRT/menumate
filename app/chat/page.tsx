@@ -66,7 +66,7 @@ function toDataUrl(b: Blob): Promise<string> {
 
 function DishImage({ pick, dish, className, small }: { pick: Pick; dish: Dish; className: string; small?: boolean }) {
   const [src, setSrc] = useState<string | null | undefined>(pick.image);
-  useEffect(() => { if (pick.image) setSrc(pick.image); else wikiImage(dish.english_name).then(setSrc); }, [pick.image, dish.english_name]);
+  useEffect(() => { if (pick.image) setSrc(pick.image); else wikiImage(dish.english_name, dish.original_name).then(setSrc); }, [pick.image, dish.english_name]);
   if (src)
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={src} alt={dish.english_name} loading="lazy" onError={() => setSrc(null)} className={`${className} object-cover`} />;

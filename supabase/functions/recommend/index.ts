@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { offlineRepick, samplePicks } from "./fallback.ts";
+import { dishImage } from "./images.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -17,18 +18,12 @@ Never pick dishes with the user's allergens, against their diet, with their disl
 Write intro and reasons in the same language as "user_message" (English if it is empty or unclear).
 Respond with JSON only: {"intro":"one short friendly sentence in the user's language introducing the new picks","top_picks":[{"index":0,"reason":"one short line why it fits their request and taste","ingredients":["..."],"story":"1-2 sentences of origin/history","people_say":"1 sentence on what diners typically say","wiki_title":"exact English Wikipedia title for the dish"}]}`;
 
-async function addImages(picks: { wiki_title?: string; image?: string }[]) {
+// deno-lint-ignore no-explicit-any
+async function addImages(picks: { index: number; wiki_title?: string; image?: string }[], dishes: any[]) {
   await Promise.all(picks.map(async (p) => {
-    if (!p.wiki_title || p.image) return;
-    try {
-      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki_title.replace(/ /g, "_"))}`, {
-        headers: { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" },
-        signal: AbortSignal.timeout(3500),
-      });
-      if (!r.ok) return;
-      const w = await r.json();
-      p.image = w.thumbnail?.source || w.originalimage?.source;
-    } catch { /* no image */ }
+    const d = dishes[p.index];
+    if (!d || p.image) return;
+    p.image = (await dishImage(d.english_name ?? "", d.original_name ?? "", p.wiki_title ?? "")) ?? undefined;
   }));
 }
 
@@ -79,7 +74,7 @@ Deno.serve(async (req) => {
       // deno-lint-ignore no-explicit-any
       let picks = (Array.isArray(out?.top_picks) ? out.top_picks : []).filter((p: any) => Number.isInteger(p.index) && p.index >= 0 && p.index < dishes.length).slice(0, 3);
       if (!picks.length) picks = offlineRepick(dishes, profile, String(request), exclude);
-      await addImages(picks);
+      await addImages(picks, dishes);
       const result = { ...old.result, top_picks: picks };
       const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
       if (scanErr) return json({ error: scanErr.message }, 500);
@@ -139,7 +134,7 @@ Deno.serve(async (req) => {
       .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
       .slice(0, 3);
 
-    await addImages(result.top_picks);
+    await addImages(result.top_picks, result.dishes);
 
     const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: path, result }).select("id").single();
     if (scanErr) return json({ error: scanErr.message }, 500);
