@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Mandu } from "@/lib/mascot";
+import { Demo } from "./demo";
 
 // Comic panels live in public/comic/ — add entries here as they land.
 const COMIC: { src: string; caption: string }[] = [
@@ -44,8 +45,7 @@ export default function Home() {
           </Link>
         </div>
       </div>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/comic/4-picks.webp" alt="Mandu picks 3 dishes for you" className="hidden aspect-square w-full rounded-3xl object-cover shadow-xl ring-1 ring-orange-100 lg:block" />
+      <div className="mt-10 lg:mt-0"><Demo /></div>
       </section>
 
       {COMIC.length > 0 && (

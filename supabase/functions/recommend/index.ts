@@ -14,6 +14,7 @@ const json = (body: unknown, status = 200) =>
 const REPICK = `You are MenuMate, a friendly food expert. You get an already-translated restaurant menu as an indexed JSON list, the user's taste profile, and what they asked for now.
 Choose up to 3 dishes that best match their request and profile. Do not pick indices listed in "exclude" (already shown) unless the request explicitly asks for them or nothing else fits.
 Never pick dishes with the user's allergens, against their diet, with their dislikes, or above their spice tolerance.
+Write intro and reasons in the same language as "user_message" (English if it is empty or unclear).
 Respond with JSON only: {"intro":"one short friendly sentence in the user's language introducing the new picks","top_picks":[{"index":0,"reason":"one short line why it fits their request and taste","ingredients":["..."],"story":"1-2 sentences of origin/history","people_say":"1 sentence on what diners typically say","wiki_title":"exact English Wikipedia title for the dish"}]}`;
 
 async function addImages(picks: { wiki_title?: string; image?: string }[]) {
@@ -51,7 +52,7 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     if (body.scan_id) {
-      const { scan_id, request = "", exclude = [] } = body;
+      const { scan_id, request = "", exclude = [], message = "" } = body;
       const [{ data: old }, { data: profile }] = await Promise.all([
         supabase.from("scans").select("image_path, result").eq("id", scan_id).maybeSingle(),
         supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
           temperature: 0.5,
           messages: [
             { role: "system", content: REPICK },
-            { role: "user", content: JSON.stringify({ request, exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
+            { role: "user", content: JSON.stringify({ request, user_message: String(message).slice(0, 300), exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
           ],
         }),
       });

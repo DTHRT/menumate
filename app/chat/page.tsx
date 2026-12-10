@@ -235,7 +235,7 @@ function Chat() {
         const r = await callChat("chat", history);
         if (r.repick && ctx.scanId) {
           setBusy("Picking new dishes…");
-          const { data, error } = await supabase.functions.invoke("recommend", { body: { scan_id: ctx.scanId, request: r.repick, exclude: ctx.shown || [] } });
+          const { data, error } = await supabase.functions.invoke("recommend", { body: { scan_id: ctx.scanId, request: r.repick, message: text, exclude: ctx.shown || [] } });
           if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
           const result = data.result as ScanResult;
           setCtx({ ...ctx, dish: undefined, scanId: data.scan_id, shown: [...(ctx.shown || []), ...result.top_picks.map((p) => p.index)] });
