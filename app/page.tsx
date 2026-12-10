@@ -38,10 +38,10 @@ export default function Home() {
           then tells you exactly what to say to order.
         </p>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row lg:flex-col xl:flex-row">
-          <Link href="/login?next=/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
+          <Link href="/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
             💬 Start chatting — free
           </Link>
-          <Link href="/login?next=%2Fchat%3Fsample%3D1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
+          <Link href="/chat?sample=1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
             🇰🇷 Try a sample Korean menu
           </Link>
         </div>

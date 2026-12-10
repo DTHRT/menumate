@@ -205,6 +205,7 @@ function Chat() {
   const sample = useSearchParams().get("sample") === "1";
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [guest, setGuest] = useState(false);
   const [step, setStep] = useState(-1); // onboarding question index, 3 = done
   const [busy, setBusy] = useState("");
   const [input, setInput] = useState("");
@@ -228,6 +229,7 @@ function Chat() {
     if (boot.current) return;
     boot.current = true;
     ensureUser().then(async (u) => {
+      setGuest(!!u.is_anonymous);
       const p = await getProfile(u.id);
       setProfile(p);
       if (!p) {
@@ -400,6 +402,13 @@ function Chat() {
       </header>
 
       <div className="flex-1 space-y-5 px-4 py-5 pb-40 lg:mx-auto lg:w-full lg:max-w-3xl lg:pt-10">
+        {guest && (
+          <div className="flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3 text-sm ring-1 ring-orange-200">
+            <span className="text-xl">💾</span>
+            <p className="flex-1 text-stone-700">You&apos;re trying MenuMate as a guest. <b>Sign up</b> to keep your taste profile and food diary on any device.</p>
+            <Link href="/login?next=/chat" className="shrink-0 rounded-xl bg-orange-600 px-3 py-1.5 font-semibold text-white">Sign up</Link>
+          </div>
+        )}
         {msgs.map((m) => m.role === "user" ? (
           <div key={m.id} className="flex justify-end">
             {m.image

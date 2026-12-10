@@ -15,15 +15,18 @@ function Login() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { if (data.session) router.replace(next); });
+    supabase.auth.getSession().then(({ data }) => { if (data.session && !data.session.user.is_anonymous) router.replace(next); });
   }, [next, router]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
+    const { data: s } = await supabase.auth.getSession();
     const { error } = mode === "signup"
-      ? await supabase.auth.signUp({ email, password })
+      ? s.session?.user.is_anonymous
+        ? await supabase.auth.updateUser({ email, password })
+        : await supabase.auth.signUp({ email, password })
       : await supabase.auth.signInWithPassword({ email, password });
     if (error) { setError(error.message); setBusy(false); return; }
     router.replace(next);

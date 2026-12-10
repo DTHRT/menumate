@@ -9,8 +9,10 @@ export const supabase = createClient(
 export async function ensureUser() {
   const { data } = await supabase.auth.getSession();
   if (data.session?.user) return data.session.user;
+  const { data: anon, error } = await supabase.auth.signInAnonymously();
+  if (anon.user) return anon.user;
   window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
-  return new Promise<never>(() => {});
+  throw error ?? new Error("Sign-in failed");
 }
 
 export async function signOut() {
