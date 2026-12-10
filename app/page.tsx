@@ -2,7 +2,13 @@ import Link from "next/link";
 import { Mandu } from "@/lib/mascot";
 
 // Comic panels live in public/comic/ — add entries here as they land.
-const COMIC: { src: string; caption: string }[] = [];
+const COMIC: { src: string; caption: string }[] = [
+  { src: "/comic/1-confused.webp", caption: "A menu you can't read." },
+  { src: "/comic/2-allergy.webp", caption: "Peanuts? Shrimp? No way to tell." },
+  { src: "/comic/3-snap.webp", caption: "Snap the menu. Mandu reads it for you." },
+  { src: "/comic/4-picks.webp", caption: "3 dishes picked for your taste, allergy-safe." },
+  { src: "/comic/5-order.webp", caption: "Order with confidence. Enjoy!" },
+];
 
 const STEPS = [
   { icon: "💬", title: "Tell Mandu your taste", text: "A 30-second chat: what you love, allergies, how spicy." },
@@ -41,12 +47,13 @@ export default function Home() {
       {COMIC.length > 0 && (
         <section id="comic" className="flex flex-col gap-3">
           <h2 className="text-xl font-bold">Lost in the menu? 😵</h2>
+          <p className="-mt-2 text-sm text-stone-500">The problem every traveler knows, and how Mandu fixes it.</p>
           <div className="grid grid-cols-2 gap-3">
-            {COMIC.map((c) => (
-              <figure key={c.src} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-orange-100">
+            {COMIC.map((c, i) => (
+              <figure key={c.src} className={`${i === 0 ? "col-span-2" : ""} overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-orange-100`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={c.src} alt={c.caption} className="aspect-square w-full object-cover" />
-                <figcaption className="p-2 text-center text-sm font-medium text-stone-700">{c.caption}</figcaption>
+                <figcaption className="p-2 text-center text-sm font-medium text-stone-700"><span className={`mr-1 inline-block rounded-full px-1.5 text-xs font-bold text-white ${i < 2 ? "bg-stone-400" : "bg-orange-500"}`}>{i + 1}</span>{c.caption}</figcaption>
               </figure>
             ))}
           </div>

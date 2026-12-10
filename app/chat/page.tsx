@@ -25,6 +25,13 @@ const QUESTIONS = [
   { text: "Last one: **how do you handle spice?** 🌶️", quick: ["No spice please", "Mild", "Medium", "Bring it on 🔥"] },
 ];
 const STATUS = ["Reading the menu…", "Translating every dish…", "Checking your allergies…", "Matching your taste…", "Finding dish photos…"];
+async function fnError(e: unknown) {
+  try {
+    const body = await (e as { context?: Response }).context?.json();
+    if (body?.error) return String(body.error);
+  } catch { /* not json */ }
+  return "Mandu had a hiccup";
+}
 const uid = () => Math.random().toString(36).slice(2);
 const STORE = "menumate-chat-v1";
 
@@ -199,7 +206,7 @@ function Chat() {
   async function callChat(task: "chat" | "onboard", history: Msg[], extra = ctx) {
     const messages = history.filter((m) => m.text).map((m) => ({ role: m.role, content: m.text! }));
     const { data, error } = await supabase.functions.invoke("chat", { body: { task, messages, context: extra } });
-    if (error || data?.error) throw new Error(data?.error || error?.message || "Something went wrong");
+    if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
     if (data.profile_saved) setProfile(await getProfile((await ensureUser()).id));
     return data as { reply: string; quick_replies: string[]; profile_saved: boolean };
   }
@@ -253,8 +260,8 @@ function Chat() {
       const path = `${u.id}/${Date.now()}.jpg`;
       const up = await supabase.storage.from("menus").upload(path, small, { contentType: "image/jpeg" });
       if (up.error) throw up.error;
-      const { data, error } = await supabase.functions.invoke("recommend", { body: { path } });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
+      const { data, error } = await supabase.functions.invoke("recommend", { body: { path, sample: previewUrl === "/sample-menu.jpg" } });
+      if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
       const result = data.result as ScanResult;
       const risky = result.top_picks.some((p) => (result.dishes[p.index]?.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
       setCtx({ country: result.country, language: result.restaurant_language });
@@ -267,7 +274,7 @@ function Chat() {
       const flagged = result.dishes.filter((d) => (d.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
       if (flagged.length) push({ id: uid(), role: "assistant", mood: "warn", text: `Heads up: **${flagged.length} dish${flagged.length > 1 ? "es" : ""}** on this menu may contain your allergens (${flagged.slice(0, 3).map((d) => d.english_name).join(", ")}${flagged.length > 3 ? "…" : ""}). I kept them out of your picks.` });
     } catch (e) {
-      push({ id: uid(), role: "assistant", text: `⚠️ I couldn't read that menu: ${(e as Error).message}. Try a clearer, well-lit photo.` });
+      push({ id: uid(), role: "assistant", text: `⚠️ ${(e as Error).message}`, quick: ["Try a sample Korean menu"] });
     } finally {
       clearInterval(t);
       setBusy("");

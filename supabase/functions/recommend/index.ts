@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
+import { samplePicks } from "./fallback.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
     const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
     if (!user) return json({ error: "Not signed in" }, 401);
 
-    const { path } = await req.json();
+    const { path, sample } = await req.json();
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
@@ -68,16 +69,22 @@ Deno.serve(async (req) => {
         ],
       }),
     });
-    if (!ai.ok) return json({ error: `AI error: ${(await ai.text()).slice(0, 300)}` }, 502);
-    const out = await ai.json();
-    const result = JSON.parse(out.choices[0].message.content);
+    // deno-lint-ignore no-explicit-any
+    let result: any;
+    if (ai.ok) {
+      result = JSON.parse((await ai.json()).choices[0].message.content);
+    } else {
+      console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
+      if (!sample) return json({ error: "Mandu's menu reader (OpenAI) is temporarily unavailable. Try the sample Korean menu for now!" }, 503);
+      result = samplePicks(profile, (orders ?? []).map((o: { dish_name?: string; english_name?: string }) => `${o.dish_name ?? ""} ${o.english_name ?? ""}`));
+    }
     result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) => ({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] }));
     result.top_picks = (Array.isArray(result.top_picks) ? result.top_picks : [])
       .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
       .slice(0, 3);
 
     await Promise.all(result.top_picks.map(async (p: { wiki_title?: string; image?: string }) => {
-      if (!p.wiki_title) return;
+      if (!p.wiki_title || p.image) return;
       try {
         const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki_title.replace(/ /g, "_"))}`, {
           headers: { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" },

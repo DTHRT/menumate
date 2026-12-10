@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { offlineReply } from "./offline.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -62,8 +63,13 @@ Deno.serve(async (req) => {
         ],
       }),
     });
-    if (!ai.ok) return json({ error: `AI error: ${(await ai.text()).slice(0, 300)}` }, 502);
-    const out = JSON.parse((await ai.json()).choices[0].message.content);
+    // deno-lint-ignore no-explicit-any
+    let out: any;
+    if (ai.ok) out = JSON.parse((await ai.json()).choices[0].message.content);
+    else {
+      console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
+      out = offlineReply(task, messages, context, profile);
+    }
 
     let saved = false;
     const pu = out.profile_update;
