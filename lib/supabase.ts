@@ -29,6 +29,7 @@ export type Dish = {
   description: string;
   spice: number;
   price: string;
+  allergens?: string[];
 };
 
 export type ScanResult = {

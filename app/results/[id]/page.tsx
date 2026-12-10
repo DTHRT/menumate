@@ -1,8 +1,14 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ensureUser, supabase, type Dish, type ScanResult } from "@/lib/supabase";
+import { ensureUser, getProfile, supabase, type Dish, type ScanResult } from "@/lib/supabase";
 import { Peppers, Spinner } from "@/lib/ui";
+
+function AllergyWarning({ dish, allergies }: { dish: Dish; allergies: string[] }) {
+  const hit = (dish.allergens || []).filter((a) => allergies.includes(a));
+  if (!hit.length) return null;
+  return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">⚠️ Contains {hit.join(", ").toLowerCase()}</span>;
+}
 
 function OrderButton({ dish, scanId, big }: { dish: Dish; scanId: string; big?: boolean }) {
   const [state, setState] = useState<"idle" | "saving" | "done">("idle");
@@ -24,9 +30,11 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
   const { id } = use(params);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState("");
+  const [allergies, setAllergies] = useState<string[]>([]);
 
   useEffect(() => {
-    ensureUser().then(async () => {
+    ensureUser().then(async (u) => {
+      getProfile(u.id).then((p) => p && setAllergies(p.allergies));
       const { data, error } = await supabase.from("scans").select("result").eq("id", id).maybeSingle();
       if (error || !data) setError(error?.message || "Scan not found");
       else setResult(data.result as ScanResult);
@@ -70,13 +78,14 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
         })}
       </div>
       <h2 className="mt-4 text-xl font-bold">Full menu ({result.dishes.length} dishes)</h2>
+      {allergies.length > 0 && <p className="-mt-4 text-sm text-stone-500">Dishes that may contain your allergens ({allergies.join(", ").toLowerCase()}) are flagged ⚠️. Always double-check with staff.</p>}
       <ul className="flex flex-col divide-y divide-orange-100 rounded-3xl bg-white px-4">
         {result.dishes.map((d, i) => (
           <li key={i} className="flex items-start justify-between gap-3 py-3">
             <div className="min-w-0">
               <div className="font-semibold">{d.english_name} <span className="font-normal text-stone-500">· {d.original_name}</span></div>
               <div className="text-sm text-stone-600">{d.description}</div>
-              <div className="mt-1 flex items-center gap-3 text-sm"><Peppers n={d.spice} />{d.price && <span className="text-stone-500">{d.price}</span>}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-sm"><Peppers n={d.spice} /><AllergyWarning dish={d} allergies={allergies} />{d.price && <span className="text-stone-500">{d.price}</span>}</div>
             </div>
             <OrderButton dish={d} scanId={id} />
           </li>
