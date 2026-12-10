@@ -20,7 +20,7 @@ function OrderButton({ dish, scanId, big }: { dish: Dish; scanId: string; big?: 
   }
   return (
     <button type="button" disabled={state !== "idle"} onClick={order}
-      className={`${big ? "w-full py-3 text-base" : "px-3 py-1.5 text-xs"} rounded-xl font-semibold ${state === "done" ? "bg-green-600 text-white" : big ? "bg-orange-600 text-white" : "border border-orange-600 text-orange-700"}`}>
+      className={`${big ? "w-full py-3 text-base" : "shrink-0 whitespace-nowrap px-3 py-1.5 text-xs"} rounded-xl font-semibold ${state === "done" ? "bg-green-600 text-white" : big ? "bg-orange-600 text-white" : "border border-orange-600 text-orange-700"}`}>
       {state === "done" ? "✓ Ordered — I'll remember" : state === "saving" ? "Saving…" : "I ordered this"}
     </button>
   );
