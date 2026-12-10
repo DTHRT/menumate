@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ensureUser, getProfile, supabase, type Dish, type Pick, type Profile, type ScanResult } from "@/lib/supabase";
 import { Peppers } from "@/lib/ui";
 import { ShowServer } from "@/lib/serve";
+import { Mandu, type Mood } from "@/lib/mascot";
 
 type Msg = {
   id: string;
@@ -13,10 +14,13 @@ type Msg = {
   image?: string;
   scan?: { id: string; result: ScanResult };
   quick?: string[];
+  mood?: Mood;
+  serve?: Dish;
+  lang?: string;
 };
 
 const QUESTIONS = [
-  { text: "Hi, I'm **MenuMate** 👋 I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**", quick: ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"] },
+  { text: "Hi, I'm **Mandu** 🥟, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**", quick: ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"] },
   { text: "Got it. **Any allergies or diet rules?** (e.g. peanuts, shellfish, vegetarian, halal, no pork)", quick: ["No allergies", "Shellfish allergy", "Vegetarian"] },
   { text: "Last one: **how do you handle spice?** 🌶️", quick: ["No spice please", "Mild", "Medium", "Bring it on 🔥"] },
 ];
@@ -252,12 +256,16 @@ function Chat() {
       const { data, error } = await supabase.functions.invoke("recommend", { body: { path } });
       if (error || data?.error) throw new Error(data?.error || error?.message);
       const result = data.result as ScanResult;
+      const risky = result.top_picks.some((p) => (result.dishes[p.index]?.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
       setCtx({ country: result.country, language: result.restaurant_language });
       push({
         id: uid(), role: "assistant",
         text: `I read **${result.dishes.length} dishes**${result.restaurant_language ? ` (${result.restaurant_language})` : ""}. Here are my **top 3 for you** 👇 Tap a card for details.`,
         scan: { id: data.scan_id, result },
+        mood: risky ? "warn" : "happy",
       });
+      const flagged = result.dishes.filter((d) => (d.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
+      if (flagged.length) push({ id: uid(), role: "assistant", mood: "warn", text: `Heads up: **${flagged.length} dish${flagged.length > 1 ? "es" : ""}** on this menu may contain your allergens (${flagged.slice(0, 3).map((d) => d.english_name).join(", ")}${flagged.length > 3 ? "…" : ""}). I kept them out of your picks.` });
     } catch (e) {
       push({ id: uid(), role: "assistant", text: `⚠️ I couldn't read that menu: ${(e as Error).message}. Try a clearer, well-lit photo.` });
     } finally {
@@ -281,6 +289,7 @@ function Chat() {
     try {
       const r = await callChat("chat", history, extra);
       push({ id: uid(), role: "assistant", text: `Great choice — saved to your food diary 📒\n\n${r.reply}`, quick: r.quick_replies });
+      push({ id: uid(), role: "assistant", text: "Or just **show your phone to the server** 👇", serve: dish, lang: s.result.restaurant_language } as Msg);
     } catch (e) {
       push({ id: uid(), role: "assistant", text: `⚠️ ${(e as Error).message}` });
     } finally {
@@ -300,7 +309,7 @@ function Chat() {
   return (
     <div className="-mx-5 -mb-10 flex min-h-dvh flex-col bg-white">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-100 bg-white/90 px-4 py-3 backdrop-blur">
-        <Link href="/" className="flex items-center gap-1.5 font-bold text-orange-600"><span className="text-xl">🍜</span>MenuMate</Link>
+        <Link href="/" className="flex items-center gap-1.5 font-bold text-orange-600"><Mandu size={28} />MenuMate</Link>
         <div className="flex items-center gap-1 text-sm">
           <Link href="/history" className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100">📒 Diary</Link>
           {step === 3 && <button type="button" onClick={newChat} className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100" aria-label="New chat">✏️ New</button>}
@@ -317,9 +326,17 @@ function Chat() {
           </div>
         ) : (
           <div key={m.id} className="flex gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-base">🍜</div>
+            <Mandu mood={m.mood || (m.text?.startsWith("⚠️") ? "warn" : "happy")} size={36} className="shrink-0" />
             <div className="min-w-0 flex-1 space-y-3 pt-1 leading-relaxed">
               {m.text && <div className="space-y-1">{md(m.text)}</div>}
+              {m.serve && (
+                <button type="button" onClick={() => setServing({ dish: m.serve!, lang: m.lang })}
+                  className="w-full rounded-2xl bg-stone-900 px-4 py-3 text-left text-white active:scale-[0.98]">
+                  <span className="block text-xs uppercase tracking-wide text-stone-400">🙋 Show the server</span>
+                  <span className="text-xl font-bold">{m.serve.original_name}</span>
+                  {allergies.length > 0 && <span className="ml-2 text-sm text-red-300">+ allergy note</span>}
+                </button>
+              )}
               {m.scan && (
                 <>
                   <Carousel scan={m.scan} allergies={allergies} onOpen={(pick, rank) => setSheet({ scan: m.scan!, pick, rank })} />
@@ -338,7 +355,7 @@ function Chat() {
         ))}
         {busy && (
           <div className="flex gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100">🍜</div>
+            <Mandu mood="think" size={36} className="shrink-0 animate-pulse" />
             <div className="flex items-center gap-2 pt-1 text-stone-500">
               <span className="flex gap-1"><i className="h-2 w-2 animate-bounce rounded-full bg-stone-400" /><i className="h-2 w-2 animate-bounce rounded-full bg-stone-400 [animation-delay:.15s]" /><i className="h-2 w-2 animate-bounce rounded-full bg-stone-400 [animation-delay:.3s]" /></span>
               <span className="text-sm">{busy}</span>
@@ -369,7 +386,7 @@ function Chat() {
         return <DishSheet pick={sheet.pick} dish={dish} rank={sheet.rank} lang={sheet.scan.result.restaurant_language} allergies={allergies}
           onClose={() => setSheet(null)} onChoose={choose} onServe={() => setServing({ dish, lang: sheet.scan.result.restaurant_language })} />;
       })()}
-      {serving && <ShowServer dish={serving.dish} lang={serving.lang} onClose={() => setServing(null)} />}
+      {serving && <ShowServer dish={serving.dish} lang={serving.lang} allergies={allergies} onClose={() => setServing(null)} />}
     </div>
   );
 }
