@@ -30,6 +30,8 @@ function Scan() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(0);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState("");
+  const [taste, setTaste] = useState("");
   const started = useRef(false);
 
   useEffect(() => {
@@ -37,6 +39,8 @@ function Scan() {
       const p = await getProfile(u.id);
       if (!p) return router.replace(`/onboarding?next=${encodeURIComponent(sample ? "/scan?sample=1" : "/scan")}`);
       setReady(true);
+      const spice = ["no spice", "mild", "medium spice", "extra hot"][p.spice] ?? "mild";
+      setTaste([spice, p.diet !== "none" ? p.diet.toLowerCase() : "", p.allergies.length ? `no ${p.allergies.join("/").toLowerCase()}` : "", ...p.favorites.slice(0, 2).map((f) => f.toLowerCase())].filter(Boolean).join(" · "));
       if (sample && !started.current) {
         started.current = true;
         const blob = await (await fetch("/sample-menu.jpg")).blob();
@@ -55,6 +59,7 @@ function Scan() {
   async function run(file: Blob) {
     setBusy(true);
     setError("");
+    setPreview(URL.createObjectURL(file));
     try {
       const u = await ensureUser();
       const img = await shrink(file);
@@ -75,7 +80,11 @@ function Scan() {
   }
 
   if (busy) return (
-    <div className="flex flex-1 flex-col items-center justify-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2">
+      {preview && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={preview} alt="Your menu" className="max-h-72 rounded-2xl object-contain opacity-80 shadow-lg animate-pulse" />
+      )}
       <Spinner label={MESSAGES[msg]} />
       <p className="text-xs text-stone-400">This takes about 10–20 seconds</p>
     </div>
@@ -92,6 +101,11 @@ function Scan() {
       </div>
       <h1 className="text-3xl font-bold">Show me the menu</h1>
       <p className="text-stone-600">Take a clear photo of the menu (any language). One page at a time works best.</p>
+      {taste && (
+        <Link href="/onboarding?next=/scan" className="-mt-2 rounded-xl bg-white px-3 py-2 text-sm text-stone-600 ring-1 ring-orange-100">
+          Your taste: <span className="font-medium text-stone-800">{taste}</span> <span className="text-orange-600">· edit</span>
+        </Link>
+      )}
       {!ready && !error && <Spinner />}
       {ready && (
         <>
