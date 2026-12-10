@@ -1,0 +1,84 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { encodeBase64 } from "jsr:@std/encoding@1/base64";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const SYSTEM = `You are MenuMate, a friendly food expert who reads restaurant menus in any language.
+Read EVERY dish on the menu photo. Respond with JSON only, shaped exactly like:
+{"restaurant_language":"Korean","currency":"KRW","dishes":[{"original_name":"","english_name":"","description":"one short line on what it is","spice":0,"price":"12,000"}],
+"top_picks":[{"index":0,"reason":"one short line why this fits this user"}]}
+Rules: spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. top_picks has exactly 3 entries (fewer only if the menu has fewer dishes), "index" points into dishes.
+Never pick dishes that contain the user's allergens, break their diet, contain their dislikes, or exceed their spice tolerance. Prefer their favorite food types and dishes similar to what they ordered before. Reasons should feel personal (mention their taste or past orders).`;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const authHeader = req.headers.get("Authorization") ?? "";
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
+    if (!user) return json({ error: "Not signed in" }, 401);
+
+    const { path } = await req.json();
+    if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
+
+    const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
+      supabase.storage.from("menus").download(path),
+      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+      supabase.from("orders").select("dish_name, english_name").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
+    ]);
+    if (fileErr || !file) return json({ error: "Could not read image" }, 400);
+
+    const b64 = encodeBase64(new Uint8Array(await file.arrayBuffer()));
+    const mime = file.type || "image/jpeg";
+    const prefs = {
+      spice_tolerance_0_to_3: profile?.spice ?? 1,
+      allergies: profile?.allergies ?? [],
+      diet: profile?.diet ?? "none",
+      favorite_food_types: profile?.favorites ?? [],
+      dislikes: profile?.dislikes ?? [],
+      recently_ordered: (orders ?? []).map((o) => o.english_name || o.dish_name),
+    };
+
+    const ai = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4o",
+        response_format: { type: "json_object" },
+        temperature: 0.4,
+        messages: [
+          { role: "system", content: SYSTEM },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: `User profile: ${JSON.stringify(prefs)}` },
+              { type: "image_url", image_url: { url: `data:${mime};base64,${b64}`, detail: "high" } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!ai.ok) return json({ error: `AI error: ${(await ai.text()).slice(0, 300)}` }, 502);
+    const out = await ai.json();
+    const result = JSON.parse(out.choices[0].message.content);
+    result.dishes = Array.isArray(result.dishes) ? result.dishes : [];
+    result.top_picks = (Array.isArray(result.top_picks) ? result.top_picks : [])
+      .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
+      .slice(0, 3);
+
+    const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: path, result }).select("id").single();
+    if (scanErr) return json({ error: scanErr.message }, 500);
+    return json({ scan_id: scan.id, result });
+  } catch (e) {
+    return json({ error: String(e) }, 500);
+  }
+});
