@@ -25,7 +25,8 @@ export default function Home() {
         <Link href="/login?next=/chat" className="rounded-full px-3 py-1.5 text-sm font-semibold text-orange-700 ring-1 ring-orange-300">Log in</Link>
       </nav>
 
-      <section className="flex flex-col items-center gap-6 text-center">
+      <section className="flex flex-col items-center gap-10 lg:min-h-[80vh] lg:flex-row lg:justify-between lg:gap-12">
+        <div className="flex flex-col items-center gap-6 text-center lg:max-w-xl lg:items-start lg:text-left">
         <span className="rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-700">🥟 Your AI food buddy for any menu</span>
         <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
           Snap any menu.
@@ -36,7 +37,7 @@ export default function Home() {
           Can&apos;t read the menu? Mandu reads it for you and picks the dishes that fit your taste and allergies,
           then tells you exactly what to say to order.
         </p>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row lg:flex-col xl:flex-row">
           <Link href="/login?next=/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
             💬 Start chatting — free
           </Link>
@@ -44,7 +45,8 @@ export default function Home() {
             🇰🇷 Try a sample Korean menu
           </Link>
         </div>
-        <div className="mt-6"><Demo /></div>
+        </div>
+        <div className="shrink-0"><Demo /></div>
       </section>
 
       <section id="comic" className="flex flex-col gap-6">
