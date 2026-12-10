@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { samplePicks } from "./fallback.ts";
+import { offlineRepick, samplePicks } from "./fallback.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -10,6 +10,26 @@ const cors = {
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const REPICK = `You are MenuMate, a friendly food expert. You get an already-translated restaurant menu as an indexed JSON list, the user's taste profile, and what they asked for now.
+Choose up to 3 dishes that best match their request and profile. Do not pick indices listed in "exclude" (already shown) unless the request explicitly asks for them or nothing else fits.
+Never pick dishes with the user's allergens, against their diet, with their dislikes, or above their spice tolerance.
+Respond with JSON only: {"intro":"one short friendly sentence in the user's language introducing the new picks","top_picks":[{"index":0,"reason":"one short line why it fits their request and taste","ingredients":["..."],"story":"1-2 sentences of origin/history","people_say":"1 sentence on what diners typically say","wiki_title":"exact English Wikipedia title for the dish"}]}`;
+
+async function addImages(picks: { wiki_title?: string; image?: string }[]) {
+  await Promise.all(picks.map(async (p) => {
+    if (!p.wiki_title || p.image) return;
+    try {
+      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki_title.replace(/ /g, "_"))}`, {
+        headers: { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!r.ok) return;
+      const w = await r.json();
+      p.image = w.thumbnail?.source || w.originalimage?.source;
+    } catch { /* no image */ }
+  }));
+}
 
 const SYSTEM = `You are MenuMate, a friendly food expert who reads restaurant menus in any language.
 Read EVERY dish on the menu photo. Respond with JSON only, shaped exactly like:
@@ -29,7 +49,42 @@ Deno.serve(async (req) => {
     const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
     if (!user) return json({ error: "Not signed in" }, 401);
 
-    const { path, sample } = await req.json();
+    const body = await req.json();
+    if (body.scan_id) {
+      const { scan_id, request = "", exclude = [] } = body;
+      const [{ data: old }, { data: profile }] = await Promise.all([
+        supabase.from("scans").select("image_path, result").eq("id", scan_id).maybeSingle(),
+        supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
+      ]);
+      if (!old) return json({ error: "Menu not found" }, 404);
+      const dishes = old.result.dishes ?? [];
+      const ai = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "gpt-4o",
+          response_format: { type: "json_object" },
+          temperature: 0.5,
+          messages: [
+            { role: "system", content: REPICK },
+            { role: "user", content: JSON.stringify({ request, exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
+          ],
+        }),
+      });
+      // deno-lint-ignore no-explicit-any
+      let out: any = null;
+      if (ai.ok) out = JSON.parse((await ai.json()).choices[0].message.content);
+      else console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
+      // deno-lint-ignore no-explicit-any
+      let picks = (Array.isArray(out?.top_picks) ? out.top_picks : []).filter((p: any) => Number.isInteger(p.index) && p.index >= 0 && p.index < dishes.length).slice(0, 3);
+      if (!picks.length) picks = offlineRepick(dishes, profile, String(request), exclude);
+      await addImages(picks);
+      const result = { ...old.result, top_picks: picks };
+      const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
+      if (scanErr) return json({ error: scanErr.message }, 500);
+      return json({ scan_id: scan.id, result, intro: String(out?.intro || "Here are some other options for you 👇") });
+    }
+    const { path, sample } = body;
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
@@ -83,18 +138,7 @@ Deno.serve(async (req) => {
       .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
       .slice(0, 3);
 
-    await Promise.all(result.top_picks.map(async (p: { wiki_title?: string; image?: string }) => {
-      if (!p.wiki_title || p.image) return;
-      try {
-        const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki_title.replace(/ /g, "_"))}`, {
-          headers: { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" },
-          signal: AbortSignal.timeout(3500),
-        });
-        if (!r.ok) return;
-        const w = await r.json();
-        p.image = w.thumbnail?.source || w.originalimage?.source;
-      } catch { /* no image */ }
-    }));
+    await addImages(result.top_picks);
 
     const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: path, result }).select("id").single();
     if (scanErr) return json({ error: scanErr.message }, 500);

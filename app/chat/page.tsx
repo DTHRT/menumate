@@ -164,7 +164,7 @@ function Chat() {
   const [input, setInput] = useState("");
   const [sheet, setSheet] = useState<{ scan: { id: string; result: ScanResult }; pick: Pick; rank: number } | null>(null);
   const [serving, setServing] = useState<{ dish: Dish; lang?: string } | null>(null);
-  const [ctx, setCtx] = useState<{ dish?: Dish; country?: string; language?: string }>({});
+  const [ctx, setCtx] = useState<{ dish?: Dish; country?: string; language?: string; scanId?: string; shown?: number[] }>({});
   const file = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const boot = useRef(false);
@@ -208,7 +208,7 @@ function Chat() {
     const { data, error } = await supabase.functions.invoke("chat", { body: { task, messages, context: extra } });
     if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
     if (data.profile_saved) setProfile(await getProfile((await ensureUser()).id));
-    return data as { reply: string; quick_replies: string[]; profile_saved: boolean };
+    return data as { reply: string; quick_replies: string[]; profile_saved: boolean; repick?: string | null };
   }
 
   async function send(text: string) {
@@ -233,7 +233,16 @@ function Chat() {
         if (sample) setTimeout(sendSample, 300);
       } else {
         const r = await callChat("chat", history);
-        push({ id: uid(), role: "assistant", text: (r.profile_saved ? "✅ Preferences updated.\n\n" : "") + r.reply, quick: r.quick_replies });
+        if (r.repick && ctx.scanId) {
+          setBusy("Picking new dishes…");
+          const { data, error } = await supabase.functions.invoke("recommend", { body: { scan_id: ctx.scanId, request: r.repick, exclude: ctx.shown || [] } });
+          if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
+          const result = data.result as ScanResult;
+          setCtx({ ...ctx, dish: undefined, scanId: data.scan_id, shown: [...(ctx.shown || []), ...result.top_picks.map((p) => p.index)] });
+          push({ id: uid(), role: "assistant", text: data.intro || r.reply, scan: { id: data.scan_id, result }, quick: ["Show me other options"] });
+        } else {
+          push({ id: uid(), role: "assistant", text: (r.profile_saved ? "✅ Preferences updated.\n\n" : "") + r.reply, quick: r.quick_replies });
+        }
       }
     } catch (e) {
       push({ id: uid(), role: "assistant", text: `⚠️ ${(e as Error).message}. Please try again.` });
@@ -264,15 +273,16 @@ function Chat() {
       if (error || data?.error) throw new Error(data?.error || (await fnError(error)));
       const result = data.result as ScanResult;
       const risky = result.top_picks.some((p) => (result.dishes[p.index]?.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
-      setCtx({ country: result.country, language: result.restaurant_language });
+      setCtx({ country: result.country, language: result.restaurant_language, scanId: data.scan_id, shown: result.top_picks.map((p) => p.index) });
       push({
         id: uid(), role: "assistant",
         text: `I read **${result.dishes.length} dishes**${result.restaurant_language ? ` (${result.restaurant_language})` : ""}. Here are my **top 3 for you** 👇 Tap a card for details.`,
         scan: { id: data.scan_id, result },
         mood: risky ? "warn" : "happy",
+        quick: ["Show me other options", "I want a soup 🍲"],
       });
       const flagged = result.dishes.filter((d) => (d.allergens || []).some((a) => (profile?.allergies || []).includes(a)));
-      if (flagged.length) push({ id: uid(), role: "assistant", mood: "warn", text: `Heads up: **${flagged.length} dish${flagged.length > 1 ? "es" : ""}** on this menu may contain your allergens (${flagged.slice(0, 3).map((d) => d.english_name).join(", ")}${flagged.length > 3 ? "…" : ""}). I kept them out of your picks.` });
+      if (flagged.length) push({ id: uid(), role: "assistant", mood: "warn", text: `Heads up: **${flagged.length} dish${flagged.length > 1 ? "es" : ""}** on this menu may contain your allergens (${flagged.slice(0, 3).map((d) => d.english_name).join(", ")}${flagged.length > 3 ? "…" : ""}). I kept them out of your picks.`, quick: ["Show me other options", "I want a soup 🍲"] });
     } catch (e) {
       push({ id: uid(), role: "assistant", text: `⚠️ ${(e as Error).message}`, quick: ["Try a sample Korean menu"] });
     } finally {
@@ -287,7 +297,7 @@ function Chat() {
     const dish = s.result.dishes[pick.index];
     setSheet(null);
     supabase.from("orders").insert({ scan_id: s.id, dish_name: dish.original_name, english_name: dish.english_name }).then(() => {});
-    const extra = { dish, country: s.result.country, language: s.result.restaurant_language };
+    const extra = { ...ctx, dish, country: s.result.country, language: s.result.restaurant_language };
     setCtx(extra);
     const userMsg: Msg = { id: uid(), role: "user", text: `I'll order ${dish.english_name} (${dish.original_name}). How do I order it here?` };
     const history = [...msgsRef.current.map((m) => ({ ...m, quick: undefined })), userMsg];

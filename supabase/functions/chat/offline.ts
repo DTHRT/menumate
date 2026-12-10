@@ -71,13 +71,15 @@ function howToOrder(dish: Dish, country?: string, language?: string) {
   };
 }
 
-export function offlineReply(task: string, messages: { role: string; content: string }[], context: { dish?: Dish; country?: string; language?: string }, profile: P) {
+export function offlineReply(task: string, messages: { role: string; content: string }[], context: { dish?: Dish; country?: string; language?: string; scanId?: string }, profile: P) {
   const users = messages.filter((m) => m.role !== "assistant").map((m) => String(m.content));
   const last = users[users.length - 1] || "";
   if (task === "onboard") {
     const p = parseProfile(users, null);
     return { reply: `Saved! ${summary(p)}. You can change your preferences anytime, just tell me in the chat. Now snap a photo of a menu 📸`, quick_replies: [], profile_update: p };
   }
+  if (context.scanId && /other|different|another|else|more options|instead|soup|noodle|rice|stew|другие|друго|ещё|еще|покажи|хочу|суп|лапш|рис/i.test(last))
+    return { reply: "Sure, here are other options 👇", quick_replies: [], profile_update: null, repick: last };
   if (context.dish && /order|закаж|how do i/i.test(last)) return { ...howToOrder(context.dish, context.country, context.language), profile_update: null };
   if (/tablet|планшет|키오스크|kiosk/i.test(last) && !/\bno\b|нет/i.test(last))
     return { reply: `Easy: order right on the tablet 👍\n\n- Look for **${(context.dish?.original_name || "the dish name").replace(/\s*\(.*?\)/g, "")}** or its photo (the language button, often 🌐 or "EN", switches to English).\n- Tap it, set the quantity, then tap **주문하기** (ju-mun-ha-gi, "order").\n- Need water or more side dishes? Many tablets have a **호출** (call staff) button too.`, quick_replies: [], profile_update: null };

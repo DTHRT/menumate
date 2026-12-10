@@ -11,6 +11,27 @@ const MEATY: Record<string, string[]> = {
   "no beef": ["beef"],
 };
 
+// Keyword picks over an already-read menu, used for "show me other options / I want soup" when OpenAI is down.
+// deno-lint-ignore no-explicit-any
+export function offlineRepick(dishes: any[], profile: Profile, request: string, exclude: number[]) {
+  const spice = profile?.spice ?? 1;
+  const allergies = profile?.allergies ?? [];
+  const syn: Record<string, string> = { суп: "soup stew", soup: "soup stew jjigae tang guk", лапш: "noodle", noodle: "noodle", мяс: "meat pork beef", рис: "rice", rice: "rice bap", остр: "spicy", рыб: "fish", курин: "chicken", веге: "vegetable tofu" };
+  const req = request.toLowerCase();
+  const words = [...req.split(/[^a-zа-я]+/).filter((w) => w.length > 2), ...Object.entries(syn).filter(([k]) => req.includes(k)).flatMap(([, v]) => v.split(" "))];
+  const scored = dishes.map((d, index) => {
+    const text = `${d.english_name} ${d.description}`.toLowerCase();
+    const hits = words.filter((w) => text.includes(w)).length;
+    const safe = !(d.allergens ?? []).some((a: string) => allergies.includes(a)) && (d.spice ?? 0) <= spice;
+    return { index, d, hits, score: hits * 20 + (safe ? 50 : 0) - (exclude.includes(index) ? 100 : 0) + Math.random() };
+  }).sort((a, b) => b.score - a.score).slice(0, 3);
+  return scored.map(({ index, d, hits }) => ({
+    index,
+    reason: `${hits ? `Matches "${request}"` : "Something different"}${(d.spice ?? 0) <= spice ? ", fits your spice level" : ""}${allergies.length ? `, free of ${allergies.join(", ").toLowerCase()}` : ""}.`,
+    ingredients: [], story: "", people_say: "", wiki_title: d.english_name,
+  }));
+}
+
 // Rule-based picks over the cached sample menu, used when OpenAI is unavailable.
 export function samplePicks(profile: Profile, ordered: string[]) {
   const spice = profile?.spice ?? 1;

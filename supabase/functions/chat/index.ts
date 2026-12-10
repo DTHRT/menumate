@@ -13,7 +13,8 @@ const ALLERGENS = ["Peanuts", "Tree nuts", "Shellfish", "Fish", "Dairy", "Eggs",
 
 const SYSTEM = `You are MenuMate, a warm, concise food buddy for travelers, inside a chat app (like ChatGPT).
 Always answer in the user's language (default English). Keep replies short and skimmable: 1-4 short paragraphs or a short list, light markdown (**bold**, "- " bullets) only, at most 1-2 emoji.
-Respond with JSON only: {"reply":"...","quick_replies":["short","options"],"profile_update":null}
+Respond with JSON only: {"reply":"...","quick_replies":["short","options"],"profile_update":null,"repick":null}
+- repick: if a menu was scanned and the user asks for other/different options or a kind of dish from it (e.g. "something else", "I want soup", "no meat this time", "покажи другие"), set it to a short English description of what they want ("different dishes", "soup", "vegetarian") and make reply ONE short line like "Sure, here are other options 👇" (no dish list, the app shows new cards). Otherwise null.
 - quick_replies: 0-3 short tappable answers that make sense as the user's next message, else [].
 - profile_update: when the user states or changes food preferences, return the FULL updated profile:
   {"spice":0-3,"allergies":[subset of ${ALLERGENS.join(", ")}],"diet":"none|Vegetarian|Vegan|Pescatarian|Halal|No pork|No beef|<other>","favorites":["..."],"dislikes":["..."],"notes":"other useful taste notes"}
@@ -40,6 +41,7 @@ Deno.serve(async (req) => {
       `Current profile: ${profile ? JSON.stringify(profile) : "none yet"}`,
       `Recently ordered: ${JSON.stringify((orders ?? []).map((o) => o.english_name || o.dish_name))}`,
       context.dish ? `The user just chose to order: ${JSON.stringify(context.dish)} at a restaurant in ${context.country || "unknown country"} (menu language: ${context.language || "unknown"}).` : "",
+      context.scanId ? "A menu has been scanned and the user sees top picks from it, so new picks from the same menu are possible (use repick)." : "",
       context.country ? `Last scanned menu was from: ${context.country} (${context.language || ""}).` : "",
       task === "onboard"
         ? "TASK: The messages are the onboarding Q&A. Build the user's profile from their free-form answers (unknown spice -> 1) and return it in profile_update. reply: a 1-2 sentence friendly summary of what you saved, then tell them they can change preferences anytime just by telling you in the chat, then invite them to snap a photo of a menu. quick_replies: []"
@@ -91,6 +93,7 @@ Deno.serve(async (req) => {
       reply: String(out.reply ?? ""),
       quick_replies: Array.isArray(out.quick_replies) ? out.quick_replies.slice(0, 3).map(String) : [],
       profile_saved: saved,
+      repick: typeof out.repick === "string" && out.repick && context.scanId ? out.repick : null,
     });
   } catch (e) {
     return json({ error: String(e) }, 500);
