@@ -16,10 +16,10 @@ export default function Home() {
         your taste, allergies and what you ordered before.
       </p>
       <div className="flex flex-col gap-3">
-        <Link href="/scan" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
-          📸 Snap a menu
+        <Link href="/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
+          💬 Start chatting
         </Link>
-        <Link href="/scan?sample=1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
+        <Link href="/chat?sample=1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
           🇰🇷 Try with a sample Korean menu
         </Link>
       </div>

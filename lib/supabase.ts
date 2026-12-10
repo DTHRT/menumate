@@ -21,6 +21,7 @@ export type Profile = {
   diet: string;
   favorites: string[];
   dislikes: string[];
+  notes?: string;
 };
 
 export type Dish = {
@@ -32,11 +33,21 @@ export type Dish = {
   allergens?: string[];
 };
 
+export type Pick = {
+  index: number;
+  reason: string;
+  ingredients?: string[];
+  story?: string;
+  people_say?: string;
+  image?: string;
+};
+
 export type ScanResult = {
   restaurant_language?: string;
   currency?: string;
   dishes: Dish[];
-  top_picks: { index: number; reason: string }[];
+  country?: string;
+  top_picks: Pick[];
 };
 
 export async function getProfile(userId: string) {
