@@ -10,6 +10,23 @@ function AllergyWarning({ dish, allergies }: { dish: Dish; allergies: string[] }
   return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">⚠️ Contains {hit.join(", ").toLowerCase()}</span>;
 }
 
+const PLEASE: Record<string, string> = {
+  Korean: "이거 주세요", Japanese: "これをください", Chinese: "我要这个", Thai: "ขออันนี้", Vietnamese: "Cho tôi món này",
+  Spanish: "Quiero esto, por favor", French: "Je voudrais ceci, s'il vous plaît", Italian: "Vorrei questo, per favore", German: "Das hätte ich gern",
+};
+
+function ShowServer({ dish, lang, onClose }: { dish: Dish; lang?: string; onClose: () => void }) {
+  return (
+    <div onClick={onClose} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-white p-8 text-center">
+      <p className="text-sm text-stone-400">Turn your phone to the server</p>
+      <div className="text-6xl font-extrabold leading-tight break-keep">{dish.original_name}</div>
+      {lang && PLEASE[lang] && <div className="text-3xl font-semibold text-orange-600">{PLEASE[lang]}</div>}
+      <div className="text-lg text-stone-500">{dish.english_name}{dish.price ? ` · ${dish.price}` : ""}</div>
+      <p className="mt-10 text-xs text-stone-400">Tap anywhere to close</p>
+    </div>
+  );
+}
+
 function OrderButton({ dish, scanId, big }: { dish: Dish; scanId: string; big?: boolean }) {
   const [state, setState] = useState<"idle" | "saving" | "done">("idle");
   async function order() {
@@ -31,6 +48,7 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState("");
   const [allergies, setAllergies] = useState<string[]>([]);
+  const [showing, setShowing] = useState<Dish | null>(null);
 
   useEffect(() => {
     ensureUser().then(async (u) => {
@@ -47,6 +65,7 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
 
   return (
     <div className="flex flex-col gap-6 py-8">
+      {showing && <ShowServer dish={showing} lang={result.restaurant_language} onClose={() => setShowing(null)} />}
       <div className="flex items-center justify-between">
         <Link href="/" className="font-bold text-orange-600">🍜 MenuMate</Link>
         <Link href="/scan" className="text-sm font-semibold text-orange-700">+ New menu</Link>
@@ -72,7 +91,7 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
                 <Peppers n={d.spice} />
               </div>
               <div className="mt-3"><OrderButton dish={d} scanId={id} big /></div>
-              <p className="mt-2 text-center text-xs text-stone-400">Show this to the server: <span className="font-semibold text-stone-600">{d.original_name}</span></p>
+              <button type="button" onClick={() => setShowing(d)} className="mt-2 w-full rounded-xl border-2 border-stone-200 py-2.5 text-sm font-semibold text-stone-700">🙋 Show to server: <span className="text-stone-900">{d.original_name}</span></button>
             </div>
           );
         })}
