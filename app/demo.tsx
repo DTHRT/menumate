@@ -32,7 +32,7 @@ export function Demo() {
   const me = (children: React.ReactNode) => <div className="flex animate-[pop_.35s_ease-out] justify-end">{children}</div>;
 
   return (
-    <div aria-label="Animated demo of MenuMate" className="relative mx-auto w-[290px] sm:w-[310px]">
+    <div aria-label="Animated demo of MenuMate" className="relative mx-auto text-left w-[290px] sm:w-[310px]">
       <div className="absolute -left-[3px] top-28 h-10 w-[3px] rounded-l bg-stone-700" />
       <div className="absolute -left-[3px] top-44 h-14 w-[3px] rounded-l bg-stone-700" />
       <div className="absolute -right-[3px] top-36 h-16 w-[3px] rounded-r bg-stone-700" />

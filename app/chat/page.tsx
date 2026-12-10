@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ensureUser, getProfile, signOut, supabase, type Dish, type Pick, type Profile, type ScanResult } from "@/lib/supabase";
 import { Peppers } from "@/lib/ui";
 import { ShowServer } from "@/lib/serve";
+import { wikiImage } from "@/lib/wiki";
 import { Mandu, type Mood } from "@/lib/mascot";
 
 type Msg = {
@@ -63,12 +64,55 @@ function toDataUrl(b: Blob): Promise<string> {
   return new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 }
 
-function DishImage({ pick, dish, className }: { pick: Pick; dish: Dish; className: string }) {
-  const [bad, setBad] = useState(false);
-  if (pick.image && !bad)
+function DishImage({ pick, dish, className, small }: { pick: Pick; dish: Dish; className: string; small?: boolean }) {
+  const [src, setSrc] = useState<string | null | undefined>(pick.image);
+  useEffect(() => { if (pick.image) setSrc(pick.image); else wikiImage(dish.english_name).then(setSrc); }, [pick.image, dish.english_name]);
+  if (src)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={pick.image} alt={dish.english_name} onError={() => setBad(true)} className={`${className} object-cover`} />;
-  return <div className={`${className} flex items-center justify-center bg-gradient-to-br from-orange-200 to-amber-100 text-6xl`}>🍽️</div>;
+    return <img src={src} alt={dish.english_name} loading="lazy" onError={() => setSrc(null)} className={`${className} object-cover`} />;
+  return <div className={`${className} flex items-center justify-center bg-gradient-to-br from-orange-200 to-amber-100 ${small ? "text-2xl" : "text-6xl"}`}>🍽️</div>;
+}
+
+function FullMenu({ scan, allergies, onOpen }: { scan: { id: string; result: ScanResult }; allergies: string[]; onOpen: (p: Pick, rank: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const { result } = scan;
+  return (
+    <div className="rounded-2xl ring-1 ring-stone-200">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between px-4 py-2.5 text-sm font-semibold text-orange-700">
+        <span>📋 Full translated menu ({result.dishes.length} dishes)</span>
+        <span className={`transition ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && (
+        <ul className="grid divide-y divide-stone-100 border-t border-stone-100 lg:grid-cols-2 lg:divide-y-0">
+          {result.dishes.map((d, i) => {
+            const rank = result.top_picks.findIndex((p) => p.index === i);
+            const pick = rank >= 0 ? result.top_picks[rank] : { index: i, reason: "" };
+            const hit = (d.allergens || []).filter((a) => allergies.includes(a));
+            return (
+              <li key={i}>
+                <button type="button" onClick={() => onOpen(pick, rank)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-stone-50">
+                  <DishImage pick={pick} dish={d} className="h-14 w-14 shrink-0 rounded-xl" small />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-semibold">{d.english_name}</span>
+                      <span className="shrink-0 text-sm text-stone-500">{d.price}</span>
+                    </span>
+                    <span className="block truncate text-xs text-stone-500">
+                      {d.original_name} · <Peppers n={d.spice} />
+                      {rank >= 0 && <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 font-semibold text-orange-700">#{rank + 1} for you</span>}
+                    </span>
+                    {hit.length > 0
+                      ? <span className="block text-xs font-semibold text-red-700">⚠️ Contains {hit.join(", ").toLowerCase()}</span>
+                      : <span className="block truncate text-xs text-stone-500">{d.description}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function Carousel({ scan, allergies, onOpen }: { scan: { id: string; result: ScanResult }; allergies: string[]; onOpen: (p: Pick, rank: number) => void }) {
@@ -109,22 +153,24 @@ function DishSheet({ pick, dish, rank, lang, allergies, onClose, onChoose, onSer
 }) {
   const hit = (dish.allergens || []).filter((a) => allergies.includes(a));
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white pb-6 shadow-2xl animate-[slideup_.25s_ease-out]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 lg:items-center" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white pb-6 lg:max-w-lg lg:rounded-3xl shadow-2xl animate-[slideup_.25s_ease-out]">
         <div className="relative">
           <DishImage pick={pick} dish={dish} className="h-60 w-full" />
           <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-lg text-white">✕</button>
-          <span className="absolute left-3 top-3 rounded-full bg-orange-600 px-2.5 py-1 text-xs font-bold text-white">#{rank + 1} pick for you</span>
+          {rank >= 0 && <span className="absolute left-3 top-3 rounded-full bg-orange-600 px-2.5 py-1 text-xs font-bold text-white">#{rank + 1} pick for you</span>}
         </div>
         <div className="space-y-4 px-5 pt-4">
           <div>
             <h2 className="text-2xl font-extrabold">{dish.english_name}</h2>
             <p className="text-stone-500">{dish.original_name} · {dish.price} · <Peppers n={dish.spice} /></p>
           </div>
-          <div className="rounded-2xl bg-orange-50 p-3 ring-1 ring-orange-200">
-            <p className="text-xs font-bold uppercase tracking-wide text-orange-600">Why it fits you</p>
-            <p className="font-medium">{pick.reason}</p>
-          </div>
+          {pick.reason && (
+            <div className="rounded-2xl bg-orange-50 p-3 ring-1 ring-orange-200">
+              <p className="text-xs font-bold uppercase tracking-wide text-orange-600">Why it fits you</p>
+              <p className="font-medium">{pick.reason}</p>
+            </div>
+          )}
           {hit.length > 0 && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">⚠️ Contains {hit.join(", ").toLowerCase()} — ask staff before ordering.</p>}
           <p className="text-stone-700">{dish.description}</p>
           {!!pick.ingredients?.length && (
@@ -377,7 +423,7 @@ function Chat() {
               {m.scan && (
                 <>
                   <Carousel scan={m.scan} allergies={allergies} onOpen={(pick, rank) => setSheet({ scan: m.scan!, pick, rank })} />
-                  <Link href={`/results/${m.scan.id}`} className="inline-block text-sm font-semibold text-orange-700">See the full translated menu ({m.scan.result.dishes.length} dishes) →</Link>
+                  <FullMenu scan={m.scan} allergies={allergies} onOpen={(pick, rank) => setSheet({ scan: m.scan!, pick, rank })} />
                 </>
               )}
               {m === last && !busy && !!m.quick?.length && (

@@ -15,7 +15,7 @@ export function Comic({ panels }: { panels: Panel[] }) {
   const problem = i < 2;
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:gap-5" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 lg:flex-row lg:gap-5" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
       <figure className="relative flex-1 overflow-hidden rounded-3xl bg-white shadow-lg ring-1 ring-orange-100">
         <div className="relative aspect-square lg:aspect-[4/3]">
           {panels.map((p, n) => (
