@@ -81,7 +81,7 @@ function Carousel({ scan, allergies, onOpen }: { scan: { id: string; result: Sca
         const hit = (d.allergens || []).filter((a) => allergies.includes(a));
         return (
           <button key={i} type="button" onClick={() => onOpen(p, i)}
-            className="w-[78%] shrink-0 snap-center overflow-hidden rounded-2xl bg-white text-left shadow-md ring-1 ring-stone-200 active:scale-[0.98]">
+            className="w-[78%] shrink-0 lg:w-[calc(33.333%-0.5rem)] snap-center overflow-hidden rounded-2xl bg-white text-left shadow-md ring-1 ring-stone-200 active:scale-[0.98]">
             <div className="relative">
               <DishImage pick={p} dish={d} className="h-40 w-full" />
               <span className="absolute left-2 top-2 rounded-full bg-orange-600 px-2 py-0.5 text-xs font-bold text-white">#{i + 1} for you</span>
@@ -314,8 +314,27 @@ function Chat() {
   const last = msgs[msgs.length - 1];
 
   return (
-    <div className="-mx-5 -mb-10 flex min-h-dvh flex-col bg-white">
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-100 bg-white/90 px-4 py-3 backdrop-blur">
+    <div className="-mx-5 -mb-10 flex min-h-dvh flex-col bg-white lg:fixed lg:inset-0 lg:m-0 lg:flex-row">
+      <aside className="hidden w-64 shrink-0 flex-col gap-1 border-r border-stone-100 bg-stone-50 p-3 lg:flex">
+        <Link href="/" className="mb-3 flex items-center gap-2 px-2 pt-1 text-lg font-bold text-orange-600"><Mandu size={32} />MenuMate</Link>
+        <button type="button" onClick={newChat} disabled={step !== 3} className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-left text-sm font-medium hover:bg-stone-100 disabled:opacity-50">✏️ New chat</button>
+        <button type="button" onClick={() => file.current?.click()} disabled={step !== 3 || !!busy} className="rounded-xl px-3 py-2 text-left text-sm hover:bg-stone-100 disabled:opacity-50">📷 Scan a menu</button>
+        <Link href="/history" className="rounded-xl px-3 py-2 text-sm hover:bg-stone-100">📒 Food diary</Link>
+        {profile && (
+          <div className="mt-4 rounded-xl bg-white p-3 text-xs leading-relaxed text-stone-600 ring-1 ring-stone-100">
+            <p className="mb-1 font-semibold text-stone-800">Your taste</p>
+            {!!profile.favorites?.length && <p>❤️ {profile.favorites.join(", ")}</p>}
+            {!!profile.dislikes?.length && <p>🙅 {profile.dislikes.join(", ")}</p>}
+            <p>🥜 {profile.allergies?.length ? profile.allergies.join(", ") : "No allergies"}</p>
+            {profile.diet && profile.diet !== "none" && <p>🥗 {profile.diet}</p>}
+            <p>🌶️ {["No spice", "Mild", "Medium", "Extra hot"][profile.spice ?? 1]}</p>
+            <button type="button" onClick={() => step === 3 && send("I want to change my preferences")} className="mt-2 font-medium text-orange-700">Change in chat →</button>
+          </div>
+        )}
+        <button type="button" onClick={signOut} className="mt-auto rounded-xl px-3 py-2 text-left text-sm text-stone-500 hover:bg-stone-100">↪ Sign out</button>
+      </aside>
+      <div className="flex min-h-dvh flex-1 flex-col lg:min-h-0 lg:overflow-y-auto">
+      <header className="sticky top-0 z-10 flex lg:hidden items-center justify-between border-b border-stone-100 bg-white/90 px-4 py-3 backdrop-blur">
         <Link href="/" className="flex items-center gap-1.5 font-bold text-orange-600"><Mandu size={28} />MenuMate</Link>
         <div className="flex items-center gap-1 text-sm">
           <Link href="/history" className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100">📒 Diary</Link>
@@ -324,7 +343,7 @@ function Chat() {
         </div>
       </header>
 
-      <div className="flex-1 space-y-5 px-4 py-5 pb-40">
+      <div className="flex-1 space-y-5 px-4 py-5 pb-40 lg:mx-auto lg:w-full lg:max-w-3xl lg:pt-10">
         {msgs.map((m) => m.role === "user" ? (
           <div key={m.id} className="flex justify-end">
             {m.image
@@ -374,7 +393,7 @@ function Chat() {
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md bg-gradient-to-t from-white via-white to-white/0 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-4">
+        className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md bg-gradient lg:left-64 lg:max-w-3xl-to-t from-white via-white to-white/0 px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-4">
         <div className="flex items-end gap-2 rounded-3xl border border-stone-200 bg-white p-1.5 shadow-lg">
           <button type="button" disabled={step !== 3 || !!busy} onClick={() => file.current?.click()} aria-label="Snap or attach a menu photo"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-stone-100 text-xl disabled:opacity-40">📷</button>
@@ -388,6 +407,7 @@ function Chat() {
         <input ref={file} type="file" accept="image/*" className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) scan(f); }} />
       </form>
+      </div>
 
       {sheet && (() => {
         const dish = sheet.scan.result.dishes[sheet.pick.index];
