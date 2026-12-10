@@ -13,8 +13,9 @@ const json = (body: unknown, status = 200) =>
 const SYSTEM = `You are MenuMate, a friendly food expert who reads restaurant menus in any language.
 Read EVERY dish on the menu photo. Respond with JSON only, shaped exactly like:
 {"restaurant_language":"Korean","currency":"KRW","dishes":[{"original_name":"","english_name":"","description":"one short line on what it is","spice":0,"price":"12,000","allergens":["Shellfish"]}],
-"top_picks":[{"index":0,"reason":"one short line why this fits this user"}]}
-Rules: spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. allergens lists likely allergens using only these names: Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame (empty array if none). top_picks has exactly 3 entries (fewer only if the menu has fewer dishes), "index" points into dishes.
+"country":"South Korea",
+"top_picks":[{"index":0,"reason":"one short line why this fits this user","ingredients":["beef","soy sauce","pear","garlic"],"story":"1-2 sentences of origin/history","people_say":"1 sentence on what diners and reviewers typically say about it","wiki_title":"Bulgogi"}]}
+Rules: spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. allergens lists likely allergens using only these names: Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame (empty array if none). top_picks has exactly 3 entries (fewer only if the menu has fewer dishes), "index" points into dishes. wiki_title is the exact English Wikipedia article title for the dish (or the closest dish type).
 Never pick dishes that contain the user's allergens, break their diet, contain their dislikes, or exceed their spice tolerance. Prefer their favorite food types and dishes similar to what they ordered before. Reasons should feel personal (mention their taste or past orders).`;
 
 Deno.serve(async (req) => {
@@ -74,6 +75,19 @@ Deno.serve(async (req) => {
     result.top_picks = (Array.isArray(result.top_picks) ? result.top_picks : [])
       .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
       .slice(0, 3);
+
+    await Promise.all(result.top_picks.map(async (p: { wiki_title?: string; image?: string }) => {
+      if (!p.wiki_title) return;
+      try {
+        const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki_title.replace(/ /g, "_"))}`, {
+          headers: { "User-Agent": "MenuMate/1.0 (https://menumate-gamma.vercel.app)" },
+          signal: AbortSignal.timeout(3500),
+        });
+        if (!r.ok) return;
+        const w = await r.json();
+        p.image = w.thumbnail?.source || w.originalimage?.source;
+      } catch { /* no image */ }
+    }));
 
     const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: path, result }).select("id").single();
     if (scanErr) return json({ error: scanErr.message }, 500);
