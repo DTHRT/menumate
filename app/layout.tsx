@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans_KR } from "next/font/google";
+import { Noto_Color_Emoji, Noto_Sans_KR } from "next/font/google";
 import "./globals.css";
 
-const noto = Noto_Sans_KR({ subsets: ["latin"], weight: ["400", "600", "800"], display: "swap", preload: false });
+const noto = Noto_Sans_KR({ subsets: ["latin"], weight: ["400", "600", "800"], display: "swap", preload: false, variable: "--font-kr" });
+const emoji = Noto_Color_Emoji({ subsets: ["emoji"], weight: "400", display: "swap", preload: false, variable: "--font-emoji" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://menumate-gamma.vercel.app"),
@@ -22,7 +23,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${noto.className} min-h-dvh bg-orange-50 text-stone-900 antialiased`}>
+      <body className={`${noto.variable} ${emoji.variable} min-h-dvh bg-orange-50 text-stone-900 antialiased`}>
         <main className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-10">{children}</main>
       </body>
     </html>
