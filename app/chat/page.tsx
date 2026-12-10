@@ -98,7 +98,7 @@ function FullMenu({ scan, allergies, onOpen }: { scan: { id: string; result: Sca
                       <span className="shrink-0 text-sm text-stone-500">{d.price}</span>
                     </span>
                     <span className="block truncate text-xs text-stone-500">
-                      {d.original_name} · <Peppers n={d.spice} />
+                      {d.original_name} · <Peppers n={d.spice} />{d.kcal ? ` · ~${d.kcal} kcal` : ""}
                       {rank >= 0 && <span className="ml-1.5 rounded-full bg-orange-100 px-1.5 font-semibold text-orange-700">#{rank + 1} for you</span>}
                     </span>
                     {hit.length > 0
@@ -136,7 +136,7 @@ function Carousel({ scan, allergies, onOpen }: { scan: { id: string; result: Sca
                 <h3 className="truncate text-lg font-bold">{d.english_name}</h3>
                 <span className="shrink-0 text-sm text-stone-500">{d.price}</span>
               </div>
-              <p className="truncate text-sm text-stone-500">{d.original_name} · <Peppers n={d.spice} /></p>
+              <p className="truncate text-sm text-stone-500">{d.original_name} · <Peppers n={d.spice} />{d.kcal ? ` · ~${d.kcal} kcal` : ""}</p>
               {hit.length > 0 && <p className="text-xs font-semibold text-red-700">⚠️ Contains {hit.join(", ").toLowerCase()}</p>}
               <p className="pt-1 text-xs font-medium text-stone-400">Tap for details →</p>
             </div>
@@ -163,7 +163,7 @@ function DishSheet({ pick, dish, rank, lang, allergies, onClose, onChoose, onSer
         <div className="space-y-4 px-5 pt-4">
           <div>
             <h2 className="text-2xl font-extrabold">{dish.english_name}</h2>
-            <p className="text-stone-500">{dish.original_name} · {dish.price} · <Peppers n={dish.spice} /></p>
+            <p className="text-stone-500">{dish.original_name} · {dish.price} · <Peppers n={dish.spice} />{dish.kcal ? ` · ~${dish.kcal} kcal` : ""}</p>
           </div>
           {pick.reason && (
             <div className="rounded-2xl bg-orange-50 p-3 ring-1 ring-orange-200">

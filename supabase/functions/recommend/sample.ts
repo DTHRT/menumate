@@ -12,6 +12,7 @@ export const SAMPLE = {
    ],
    "description": "Spicy kimchi stew with pork and tofu",
    "english_name": "Kimchi Jjigae",
+   "kcal": 400,
    "original_name": "김치찌개",
    "ingredients": [
     "kimchi",
@@ -36,6 +37,7 @@ export const SAMPLE = {
    ],
    "description": "Fermented soybean paste stew with vegetables",
    "english_name": "Doenjang Jjigae",
+   "kcal": 350,
    "original_name": "된장찌개",
    "ingredients": [
     "soybean paste",
@@ -58,6 +60,7 @@ export const SAMPLE = {
    ],
    "description": "Soft tofu stew with seafood and vegetables",
    "english_name": "Sundubu Jjigae",
+   "kcal": 380,
    "original_name": "순두부찌개",
    "ingredients": [
     "soft tofu",
@@ -81,6 +84,7 @@ export const SAMPLE = {
    ],
    "description": "Marinated grilled beef with sweet soy sauce",
    "english_name": "Bulgogi",
+   "kcal": 550,
    "original_name": "불고기",
    "ingredients": [
     "beef",
@@ -105,6 +109,7 @@ export const SAMPLE = {
    ],
    "description": "Spicy stir-fried pork with vegetables",
    "english_name": "Jeyuk Bokkeum",
+   "kcal": 600,
    "original_name": "제육볶음",
    "ingredients": [
     "pork",
@@ -129,6 +134,7 @@ export const SAMPLE = {
    ],
    "description": "Mixed rice with vegetables and beef",
    "english_name": "Bibimbap",
+   "kcal": 600,
    "original_name": "비빔밥",
    "ingredients": [
     "rice",
@@ -154,6 +160,7 @@ export const SAMPLE = {
    ],
    "description": "Cold buckwheat noodles in broth or spicy sauce",
    "english_name": "Naengmyeon (Mul/Bibim)",
+   "kcal": 500,
    "original_name": "냉면 (물/비빔)",
    "ingredients": [
     "buckwheat noodles",
@@ -178,6 +185,7 @@ export const SAMPLE = {
    ],
    "description": "Spicy stir-fried rice cakes",
    "english_name": "Tteokbokki",
+   "kcal": 480,
    "original_name": "떡볶이",
    "ingredients": [
     "rice cakes",
@@ -202,6 +210,7 @@ export const SAMPLE = {
    ],
    "description": "Rice rolls with vegetables and meat",
    "english_name": "Gimbap",
+   "kcal": 450,
    "original_name": "김밥",
    "ingredients": [
     "rice",
@@ -227,6 +236,7 @@ export const SAMPLE = {
    ],
    "description": "Seafood and green onion pancake",
    "english_name": "Haemul Pajeon",
+   "kcal": 650,
    "original_name": "해물파전",
    "ingredients": [
     "green onion",
@@ -248,6 +258,7 @@ export const SAMPLE = {
    "allergens": [],
    "description": "Ginseng chicken soup with rice",
    "english_name": "Samgyetang",
+   "kcal": 900,
    "original_name": "삼계탕",
    "ingredients": [
     "whole young chicken",
@@ -273,6 +284,7 @@ export const SAMPLE = {
    ],
    "description": "Beef short rib soup",
    "english_name": "Galbitang",
+   "kcal": 600,
    "original_name": "갈비탕",
    "ingredients": [
     "beef short ribs",
@@ -297,6 +309,7 @@ export const SAMPLE = {
    ],
    "description": "Stir-fried glass noodles with vegetables and beef",
    "english_name": "Japchae",
+   "kcal": 420,
    "original_name": "잡채",
    "ingredients": [
     "glass noodles",
@@ -321,6 +334,7 @@ export const SAMPLE = {
    ],
    "description": "Spicy stir-fried chicken with vegetables",
    "english_name": "Dak Galbi",
+   "kcal": 650,
    "original_name": "닭갈비",
    "ingredients": [
     "chicken",

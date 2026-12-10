@@ -94,7 +94,7 @@ export default function Results({ params }: { params: Promise<{ id: string }> })
                       <h2 className="text-lg font-bold">{d.english_name}</h2>
                       {d.price && <span className="shrink-0 text-sm text-stone-500">{d.price}</span>}
                     </div>
-                    <p className="-mt-1 text-sm text-stone-500">{d.original_name} · <Peppers n={d.spice} /></p>
+                    <p className="-mt-1 text-sm text-stone-500">{d.original_name} · <Peppers n={d.spice} />{d.kcal ? ` · ~${d.kcal} kcal` : ""}</p>
                     <p className="text-sm text-stone-700">{d.description}</p>
                     {!!p.ingredients?.length && (
                       <div className="flex flex-wrap gap-1">{p.ingredients.slice(0, 6).map((x) => <span key={x} className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">{x}</span>)}</div>

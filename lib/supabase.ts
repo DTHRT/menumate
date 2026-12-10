@@ -36,6 +36,7 @@ export type Dish = {
   spice: number;
   price: string;
   allergens?: string[];
+  kcal?: number;
 };
 
 export type Pick = {
