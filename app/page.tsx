@@ -1,34 +1,77 @@
 import Link from "next/link";
+import { Mandu } from "@/lib/mascot";
+
+// Comic panels live in public/comic/ — add entries here as they land.
+const COMIC: { src: string; caption: string }[] = [];
+
+const STEPS = [
+  { icon: "💬", title: "Tell Mandu your taste", text: "A 30-second chat: what you love, allergies, how spicy." },
+  { icon: "📸", title: "Snap any menu", text: "Korean, Japanese, Thai… GPT-4o reads and translates every dish." },
+  { icon: "🥟", title: "Get your top 3", text: "Photos, what's in it, why it fits you — and how to order it." },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-1 flex-col justify-center gap-8 py-10">
-      <div className="flex items-center gap-2 text-lg font-bold text-orange-600">
-        <span className="text-3xl">🍜</span> MenuMate
-      </div>
-      <h1 className="text-4xl font-extrabold leading-tight">
-        Snap any menu.
-        <br />
-        <span className="text-orange-600">Get 3 dishes you&apos;ll love.</span>
-      </h1>
-      <p className="text-stone-600">
-        Traveling and can&apos;t read the menu? Take a photo. MenuMate translates every dish and picks the three that fit
-        your taste, allergies and what you ordered before.
-      </p>
-      <div className="flex flex-col gap-3">
-        <Link href="/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
-          💬 Start chatting
-        </Link>
-        <Link href="/chat?sample=1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
-          🇰🇷 Try with a sample Korean menu
-        </Link>
-      </div>
+    <div className="flex flex-1 flex-col gap-10 py-8">
+      <nav className="flex items-center justify-between">
+        <div className="flex items-center gap-2 text-lg font-bold text-orange-600"><Mandu size={34} /> MenuMate</div>
+        <Link href="/login?next=/chat" className="rounded-full px-3 py-1.5 text-sm font-semibold text-orange-700 ring-1 ring-orange-300">Log in</Link>
+      </nav>
+
+      <section className="flex flex-col gap-6">
+        <h1 className="text-4xl font-extrabold leading-tight">
+          Snap any menu.
+          <br />
+          <span className="text-orange-600">Get 3 dishes you&apos;ll love.</span>
+        </h1>
+        <p className="text-stone-600">
+          Traveling and can&apos;t read the menu? Chat with Mandu, your food buddy. Take a photo and get the three dishes
+          that fit your taste, allergies and what you ordered before — plus exactly what to say to order them.
+        </p>
+        <div className="flex flex-col gap-3">
+          <Link href="/login?next=/chat" className="rounded-2xl bg-orange-600 px-6 py-4 text-center text-lg font-semibold text-white shadow-lg active:scale-[0.98]">
+            💬 Start chatting — it&apos;s free
+          </Link>
+          <Link href="/login?next=%2Fchat%3Fsample%3D1" className="rounded-2xl border-2 border-orange-600 bg-white px-6 py-4 text-center text-lg font-semibold text-orange-700 active:scale-[0.98]">
+            🇰🇷 Try with a sample Korean menu
+          </Link>
+        </div>
+      </section>
+
+      {COMIC.length > 0 && (
+        <section id="comic" className="flex flex-col gap-3">
+          <h2 className="text-xl font-bold">Lost in the menu? 😵</h2>
+          <div className="grid grid-cols-2 gap-3">
+            {COMIC.map((c) => (
+              <figure key={c.src} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-orange-100">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={c.src} alt={c.caption} className="aspect-square w-full object-cover" />
+                <figcaption className="p-2 text-center text-sm font-medium text-stone-700">{c.caption}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold">How it works</h2>
+        {STEPS.map((s, i) => (
+          <div key={s.title} className="flex items-start gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-orange-100">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-orange-100 text-2xl">{s.icon}</div>
+            <div>
+              <p className="font-semibold">{i + 1}. {s.title}</p>
+              <p className="text-sm text-stone-600">{s.text}</p>
+            </div>
+          </div>
+        ))}
+      </section>
+
       <ul className="grid grid-cols-3 gap-2 text-center text-xs text-stone-600">
         <li className="rounded-xl bg-white p-3"><div className="text-2xl">🌍</div>Any language</li>
         <li className="rounded-xl bg-white p-3"><div className="text-2xl">🥜</div>Allergy-safe</li>
-        <li className="rounded-xl bg-white p-3"><div className="text-2xl">🧠</div>Learns your taste</li>
+        <li className="rounded-xl bg-white p-3"><div className="text-2xl">🙋</div>Order like a local</li>
       </ul>
-      <p className="text-center text-xs text-stone-400">Built with Supabase · Next.js · GPT-4o</p>
+      <p className="text-center text-xs text-stone-400">Built with Supabase (Auth · Postgres + RLS · Storage · Edge Functions) · Next.js · GPT-4o</p>
     </div>
   );
 }

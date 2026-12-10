@@ -9,9 +9,14 @@ export const supabase = createClient(
 export async function ensureUser() {
   const { data } = await supabase.auth.getSession();
   if (data.session?.user) return data.session.user;
-  const { data: anon, error } = await supabase.auth.signInAnonymously();
-  if (error) throw error;
-  return anon.user!;
+  window.location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  return new Promise<never>(() => {});
+}
+
+export async function signOut() {
+  localStorage.removeItem("menumate-chat-v1");
+  await supabase.auth.signOut();
+  window.location.href = "/";
 }
 
 export type Profile = {

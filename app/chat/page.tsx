@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ensureUser, getProfile, supabase, type Dish, type Pick, type Profile, type ScanResult } from "@/lib/supabase";
+import { ensureUser, getProfile, signOut, supabase, type Dish, type Pick, type Profile, type ScanResult } from "@/lib/supabase";
 import { Peppers } from "@/lib/ui";
 import { ShowServer } from "@/lib/serve";
 import { Mandu, type Mood } from "@/lib/mascot";
@@ -312,6 +312,7 @@ function Chat() {
         <Link href="/" className="flex items-center gap-1.5 font-bold text-orange-600"><Mandu size={28} />MenuMate</Link>
         <div className="flex items-center gap-1 text-sm">
           <Link href="/history" className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100">📒 Diary</Link>
+          <button type="button" onClick={signOut} className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100" aria-label="Sign out">↪</button>
           {step === 3 && <button type="button" onClick={newChat} className="rounded-lg px-2 py-1 text-stone-600 hover:bg-stone-100" aria-label="New chat">✏️ New</button>}
         </div>
       </header>
