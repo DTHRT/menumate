@@ -20,6 +20,11 @@ final class AppState {
     var busyLabel: String?
     var errorBanner: String?
 
+    // ChatGPT-style character-by-character streaming state
+    var streamingMessageId: String?
+    var streamingText: String = ""
+    private var streamTask: Task<Void, Never>?
+
     // Diary
     var scans: [ScanRecord] = []
     var orders: [OrderRecord] = []
@@ -142,13 +147,54 @@ final class AppState {
     private func welcomeBackMessage() -> ChatMessage {
         ChatMessage(
             role: .assistant,
-            text: "Welcome back! 👋 I remember your taste.\n\n📸 **Snap or attach a photo of a menu** and I'll pick your top 3. You can also tell me anytime if your preferences change.",
+            text: "Ready whenever you are. Snap a menu 📸",
             quickReplies: ["Try a sample Korean menu"],
             mood: .happy
         )
     }
 
+    /// Appends an assistant message and streams its text character-by-character like ChatGPT.
+    func appendAssistantMessage(_ message: ChatMessage, stream: Bool = true) async {
+        streamTask?.cancel()
+        streamTask = nil
+        messages.append(message)
+
+        guard stream, let fullText = message.text, !fullText.isEmpty else {
+            streamingMessageId = nil
+            streamingText = ""
+            return
+        }
+
+        streamingMessageId = message.id
+        streamingText = ""
+
+        let chars = Array(fullText)
+        // Adaptive crisp pacing: ~14ms per step, 1-2 chars per tick so short replies finish in ~0.6-1.1s
+        let stepSize = chars.count > 160 ? 2 : 1
+        let delayMs: UInt64 = chars.count > 120 ? 11 : 16
+
+        let task = Task { @MainActor in
+            var idx = 0
+            while idx < chars.count {
+                if Task.isCancelled { break }
+                let end = min(idx + stepSize, chars.count)
+                streamingText.append(contentsOf: chars[idx..<end])
+                idx = end
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            if streamingMessageId == message.id {
+                streamingText = fullText
+                streamingMessageId = nil
+            }
+        }
+        streamTask = task
+        await task.value
+    }
+
     func startNewChat() {
+        streamTask?.cancel()
+        streamingMessageId = nil
+        streamingText = ""
         clearPersistedChat(for: session?.user.id)
         chatContext = ChatContext()
         if profile == nil {
@@ -179,13 +225,14 @@ final class AppState {
         if onboardingStep >= 0 && onboardingStep < 2 {
             onboardingStep += 1
             let nextQ = TasteOptions.onboardingQuestions[onboardingStep]
-            try? await Task.sleep(for: .milliseconds(300))
-            messages.append(ChatMessage(role: .assistant, text: nextQ.text, quickReplies: nextQ.quick, mood: .happy))
+            try? await Task.sleep(for: .milliseconds(160))
+            await appendAssistantMessage(
+                ChatMessage(role: .assistant, text: nextQ.text, quickReplies: nextQ.quick, mood: .happy)
+            )
             return
         }
 
         busyLabel = onboardingStep == 2 ? "Saving your taste…" : "Thinking…"
-        defer { busyLabel = nil }
 
         do {
             let history = messages.compactMap { msg -> (ChatRole, String)? in
@@ -199,11 +246,12 @@ final class AppState {
                     self.profile = try? await client.getProfile(userId: uid)
                 }
                 onboardingStep = 3
+                busyLabel = nil
                 Haptics.success()
-                messages.append(
+                await appendAssistantMessage(
                     ChatMessage(
                         role: .assistant,
-                        text: "✅ \(res.reply)\n\n💡 **You can change your preferences anytime** — just tell me here, e.g. \"I'm vegetarian now\".",
+                        text: "✅ \(res.reply)",
                         quickReplies: ["Try a sample Korean menu"],
                         mood: .celebrate
                     )
@@ -229,20 +277,22 @@ final class AppState {
                     chatContext.dish = nil
                     chatContext.scanId = newScanId
                     chatContext.shown = (chatContext.shown ?? []) + result.topPicks.map(\.index)
-                    messages.append(
+                    busyLabel = nil
+                    await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
                             text: rec.intro ?? res.reply,
                             scan: ScanPayload(id: newScanId, result: result),
-                            quickReplies: ["Show me other options"],
+                            quickReplies: ["Other options"],
                             mood: .happy
                         )
                     )
                     persistChat()
                     await loadDiary()
                 } else {
-                    let prefix = res.profileSaved ? "✅ Preferences updated.\n\n" : ""
-                    messages.append(
+                    busyLabel = nil
+                    let prefix = res.profileSaved ? "✅ Updated. " : ""
+                    await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
                             text: prefix + res.reply,
@@ -254,10 +304,11 @@ final class AppState {
                 }
             }
         } catch {
-            messages.append(
+            busyLabel = nil
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "⚠️ \(error.localizedDescription). Please try again.",
+                    text: "⚠️ \(error.localizedDescription)",
                     mood: .warn
                 )
             )
@@ -324,13 +375,15 @@ final class AppState {
             )
 
             let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
+            statusTask.cancel()
+            busyLabel = nil
             if risky { Haptics.warning() } else { Haptics.success() }
-            messages.append(
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "I read **\(result.dishes.count) dishes**\(langPart). Here are my **top \(result.topPicks.count) for you** 👇 Tap a card for details.",
+                    text: "**\(result.dishes.count) dishes**\(langPart) — your **top \(result.topPicks.count)** 👇",
                     scan: ScanPayload(id: scanId, result: result),
-                    quickReplies: ["Show me other options", "I want a soup 🍲"],
+                    quickReplies: ["Other options", "Soup 🍲"],
                     mood: risky ? .warn : .celebrate
                 )
             )
@@ -339,11 +392,11 @@ final class AppState {
             if !flagged.isEmpty {
                 let names = flagged.prefix(3).map(\.englishName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
                 let plural = flagged.count > 1 ? "es" : ""
-                messages.append(
+                await appendAssistantMessage(
                     ChatMessage(
                         role: .assistant,
-                        text: "Heads up: **\(flagged.count) dish\(plural)** on this menu may contain your allergens (\(names)). I kept them out of your picks.",
-                        quickReplies: ["Show me other options", "I want a soup 🍲"],
+                        text: "⚠️ **\(flagged.count) dish\(plural)** may have your allergens (\(names)) — excluded.",
+                        quickReplies: ["Other options", "Soup 🍲"],
                         mood: .warn
                     )
                 )
@@ -352,7 +405,9 @@ final class AppState {
             persistChat()
             await loadDiary()
         } catch {
-            messages.append(
+            statusTask.cancel()
+            busyLabel = nil
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
                     text: "⚠️ \(error.localizedDescription)",
@@ -393,7 +448,6 @@ final class AppState {
         )
 
         busyLabel = "Thinking…"
-        defer { busyLabel = nil }
 
         do {
             let history = messages.compactMap { msg -> (ChatRole, String)? in
@@ -401,27 +455,30 @@ final class AppState {
                 return (msg.role, t)
             }
             let res = try await client.invokeChat(task: "chat", messages: history, context: extra)
+            busyLabel = nil
             Haptics.success()
-            messages.append(
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "Great choice — saved to your food diary 📒\n\n\(res.reply)",
+                    text: "Saved to diary 📒\n\n\(res.reply)",
                     quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
                     mood: .celebrate
                 )
             )
-            messages.append(
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "Or just **show your phone to the server** 👇",
+                    text: "Or show your phone 👇",
                     mood: .happy,
                     serveDish: dish,
                     serveLang: selection.scan.result.restaurantLanguage
-                )
+                ),
+                stream: false
             )
             persistChat()
         } catch {
-            messages.append(
+            busyLabel = nil
+            await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
                     text: "⚠️ \(error.localizedDescription)",
