@@ -278,13 +278,14 @@ final class AppState {
                     chatContext.scanId = newScanId
                     chatContext.shown = (chatContext.shown ?? []) + result.topPicks.map(\.index)
                     busyLabel = nil
+                    let noMatches = result.topPicks.isEmpty
                     await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
-                            text: rec.intro ?? res.reply,
+                            text: rec.intro ?? (noMatches ? "No matching dishes on this menu." : res.reply),
                             scan: ScanPayload(id: newScanId, result: result),
                             quickReplies: ["Other options"],
-                            mood: .happy
+                            mood: noMatches ? .warn : .happy
                         )
                     )
                     persistChat()
@@ -375,16 +376,20 @@ final class AppState {
             )
 
             let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
+            let pickCount = result.topPicks.count
+            let scanSummary = pickCount == 0
+                ? "**\(result.dishes.count) dishes**\(langPart) — none strictly match your diet/allergies. Check the full menu below."
+                : "**\(result.dishes.count) dishes**\(langPart) — your **top \(pickCount)**"
             statusTask.cancel()
             busyLabel = nil
-            if risky { Haptics.warning() } else { Haptics.success() }
+            if risky || pickCount == 0 { Haptics.warning() } else { Haptics.success() }
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "**\(result.dishes.count) dishes**\(langPart) — your **top \(result.topPicks.count)** 👇",
+                    text: scanSummary,
                     scan: ScanPayload(id: scanId, result: result),
-                    quickReplies: ["Other options", "Soup 🍲"],
-                    mood: risky ? .warn : .celebrate
+                    quickReplies: ["Other options", "Soup"],
+                    mood: (risky || pickCount == 0) ? .warn : .celebrate
                 )
             )
 
@@ -396,7 +401,7 @@ final class AppState {
                     ChatMessage(
                         role: .assistant,
                         text: "⚠️ **\(flagged.count) dish\(plural)** may have your allergens (\(names)) — excluded.",
-                        quickReplies: ["Other options", "Soup 🍲"],
+                        quickReplies: ["Other options", "Soup"],
                         mood: .warn
                     )
                 )

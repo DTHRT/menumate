@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { offlineRepick, samplePicks } from "./fallback.ts";
+import { filterSafePicks, inferContains } from "./diet.ts";
 import { dishImage } from "./images.ts";
 
 const cors = {
@@ -12,11 +13,16 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const REPICK = `You are MenuMate, a friendly food expert. You get an already-translated restaurant menu as an indexed JSON list, the user's taste profile, and what they asked for now.
-Choose up to 3 dishes that best match their request and profile. Do not pick indices listed in "exclude" (already shown) unless the request explicitly asks for them or nothing else fits.
-Never pick dishes with the user's allergens, against their diet, with their dislikes, or above their spice tolerance.
-Write intro and reasons in the same language as "user_message" (English if it is empty or unclear).
-Respond with JSON only: {"intro":"<=8 words introducing the new picks in the user's language","top_picks":[{"index":0,"reason":"<=10 words why it fits their taste","ingredients":["..."],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"exact English Wikipedia title for the dish"}]}`;
+const REPICK = `You are MenuMate, a strict food & allergy expert. You get an already-translated restaurant menu as an indexed JSON list, the user's taste profile, and what they asked for now.
+Choose up to 3 dishes that genuinely match their request AND strictly obey their diet, allergies, dislikes, and spice tolerance.
+STRICT SAFETY RULES (NEVER VIOLATE):
+- NEVER pick or call "vegetarian-friendly" / "vegan" any dish containing meat, poultry/chicken (e.g. Samgyetang, Dakgalbi), pork (e.g. Kimchi Jjigae with pork, Jeyuk), beef (e.g. Bulgogi, Galbitang, Bibimbap with beef), seafood/fish/shellfish, or meat/bone broth.
+- NEVER pick dishes containing the user's allergens or breaking Halal/No pork/No beef/Pescatarian rules.
+- NEVER pad top_picks to 3 with dishes that violate their diet or don't match their request! Return ONLY the dishes that truly qualify — 2, 1, or even 0 ("top_picks": []) is much better than a wrong dish.
+- If 0 dishes match, return "top_picks": [] and an honest <=12-word intro (e.g. "No other vegetarian soups on this menu — try non-soup dishes.").
+- Do not pick indices in "exclude" unless the request explicitly asks for them.
+Write intro and reasons in the same language as "user_message" (English if empty or unclear).
+Respond with JSON only: {"intro":"<=12 words in the user's language","top_picks":[{"index":0,"reason":"<=10 words why it fits their taste","ingredients":["..."],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"exact English Wikipedia title for the dish"}]}`;
 
 // deno-lint-ignore no-explicit-any
 async function addImages(picks: { index: number; wiki_title?: string; image?: string }[], dishes: any[]) {
@@ -27,13 +33,18 @@ async function addImages(picks: { index: number; wiki_title?: string; image?: st
   }));
 }
 
-const SYSTEM = `You are MenuMate, a friendly food expert who reads restaurant menus in any language.
+const SYSTEM = `You are MenuMate, a strict food & allergy expert who reads restaurant menus in any language.
 Read EVERY dish on the menu photo. Respond with JSON only, shaped exactly like:
-{"restaurant_language":"Korean","currency":"KRW","dishes":[{"original_name":"","english_name":"","description":"<=8 words on what it is","spice":0,"price":"12,000","kcal":450,"allergens":["Shellfish"]}],
+{"restaurant_language":"Korean","currency":"KRW","dishes":[{"original_name":"","english_name":"","description":"<=8 words on what it is","spice":0,"price":"12,000","kcal":450,"allergens":["Shellfish"],"contains":["seafood"]}],
 "country":"South Korea",
-"top_picks":[{"index":0,"reason":"<=10 words why this fits this user","ingredients":["beef","soy sauce","pear","garlic"],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"Bulgogi"}]}
-Rules: spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. kcal is your integer estimate of calories for one typical serving. allergens lists likely allergens using only these names: Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame (empty array if none). top_picks has exactly 3 entries (fewer only if the menu has fewer dishes), "index" points into dishes. wiki_title is the exact English Wikipedia article title for the dish (or the closest dish type).
-Never pick dishes that contain the user's allergens, break their diet, contain their dislikes, or exceed their spice tolerance. Prefer their favorite food types and dishes similar to what they ordered before. Reasons should feel personal (mention their taste or past orders).`;
+"top_picks":[{"index":0,"reason":"<=10 words why this fits this user","ingredients":["tofu","zucchini","soybean paste"],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"Doenjang-jjigae"}]}
+Rules:
+- spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. kcal is your integer estimate for one serving.
+- allergens: subset of [Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame], else [].
+- contains: subset of [pork, beef, chicken, meat, seafood, dairy, egg] accurately tagging animal products in the dish (including meat broths!), else [].
+- STRICT DIET & ALLERGEN SAFETY: NEVER pick any dish that breaks the user's diet (Vegetarian/Vegan = zero meat/chicken/pork/beef/seafood/meat-broth; Halal/No pork = zero pork; No beef = zero beef; Pescatarian = zero meat/poultry) or contains their allergens or dislikes or exceeds their spice tolerance.
+- top_picks has up to 3 entries — return FEWER (2, 1, or 0) if fewer dishes strictly fit the user's diet & allergies! Never pad with unsafe dishes.
+- wiki_title is the exact English Wikipedia article title for the dish.`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -53,14 +64,18 @@ Deno.serve(async (req) => {
         supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
       ]);
       if (!old) return json({ error: "Menu not found" }, 404);
-      const dishes = old.result.dishes ?? [];
+      const dishes = (old.result.dishes ?? []).map((d: Record<string, unknown>) => ({
+        ...d,
+        contains: [...inferContains(d)],
+      }));
+
       const ai = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${Deno.env.get("OPENAI_API_KEY")}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "gpt-4o",
           response_format: { type: "json_object" },
-          temperature: 0.5,
+          temperature: 0.25,
           messages: [
             { role: "system", content: REPICK },
             { role: "user", content: JSON.stringify({ request, user_message: String(message).slice(0, 300), exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
@@ -71,15 +86,33 @@ Deno.serve(async (req) => {
       let out: any = null;
       if (ai.ok) out = JSON.parse((await ai.json()).choices[0].message.content);
       else console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
-      // deno-lint-ignore no-explicit-any
-      let picks = (Array.isArray(out?.top_picks) ? out.top_picks : []).filter((p: any) => Number.isInteger(p.index) && p.index >= 0 && p.index < dishes.length).slice(0, 3);
-      if (!picks.length) picks = offlineRepick(dishes, profile, String(request), exclude);
+
+      const rawPicks = Array.isArray(out?.top_picks) ? out.top_picks : [];
+      // Deterministic server-side safety guard: strip ANY pick that violates diet or allergies!
+      let picks = filterSafePicks(rawPicks, dishes, profile).slice(0, 3);
+      const aiReturnedUnsafeOnly = rawPicks.length > 0 && picks.length === 0;
+
+      if (!ai.ok && !picks.length) {
+        picks = offlineRepick(dishes, profile, String(request), exclude);
+      }
+
       await addImages(picks, dishes);
       const result = { ...old.result, top_picks: picks };
       const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
       if (scanErr) return json({ error: scanErr.message }, 500);
-      return json({ scan_id: scan.id, result, intro: String(out?.intro || "Here are some other options for you 👇") });
+
+      const dietLabel = profile?.diet && profile.diet !== "none" ? `${profile.diet.toLowerCase()} ` : "";
+      let intro = String(out?.intro || "").trim();
+      if (picks.length === 0) {
+        if (!intro || aiReturnedUnsafeOnly) {
+          intro = `No ${dietLabel}dishes matching "${request || "that"}" on this menu — check the full menu below.`;
+        }
+      } else if (!intro) {
+        intro = "Other picks from this menu";
+      }
+      return json({ scan_id: scan.id, result, intro });
     }
+
     const { path, sample } = body;
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
@@ -107,7 +140,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: "gpt-4o",
         response_format: { type: "json_object" },
-        temperature: 0.4,
+        temperature: 0.25,
         messages: [
           { role: "system", content: SYSTEM },
           {
@@ -126,13 +159,20 @@ Deno.serve(async (req) => {
       result = JSON.parse((await ai.json()).choices[0].message.content);
     } else {
       console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
-      if (!sample) return json({ error: "Mandu's menu reader (OpenAI) is temporarily unavailable. Try the sample Korean menu for now!" }, 503);
+      if (!sample) return json({ error: "MenuMate's menu reader is temporarily unavailable. Try the sample Korean menu for now." }, 503);
       result = samplePicks(profile, (orders ?? []).map((o: { dish_name?: string; english_name?: string }) => `${o.dish_name ?? ""} ${o.english_name ?? ""}`));
     }
-    result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) => ({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] }));
-    result.top_picks = (Array.isArray(result.top_picks) ? result.top_picks : [])
-      .filter((p: { index: number }) => Number.isInteger(p.index) && p.index >= 0 && p.index < result.dishes.length)
-      .slice(0, 3);
+    result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) => ({
+      ...d,
+      allergens: Array.isArray(d.allergens) ? d.allergens : [],
+      contains: [...inferContains(d)],
+    }));
+    // Deterministic server-side safety guard on initial scans too!
+    result.top_picks = filterSafePicks(
+      Array.isArray(result.top_picks) ? result.top_picks : [],
+      result.dishes,
+      profile,
+    ).slice(0, 3);
 
     await addImages(result.top_picks, result.dishes);
 
