@@ -239,10 +239,11 @@ struct OrderRecord: Codable, Equatable, Identifiable {
 
 // MARK: - Chat Models
 
-enum ManduMood: String, Codable, Equatable {
+enum MascotMood: String, Codable, Equatable {
     case happy
     case think
     case warn
+    case celebrate
 }
 
 enum ChatRole: String, Codable, Equatable {
@@ -257,7 +258,7 @@ struct ChatMessage: Codable, Equatable, Identifiable {
     var imageJPEG: Data?
     var scan: ScanPayload?
     var quickReplies: [String]?
-    var mood: ManduMood?
+    var mood: MascotMood?
     var serveDish: Dish?
     var serveLang: String?
 
@@ -268,7 +269,7 @@ struct ChatMessage: Codable, Equatable, Identifiable {
         imageJPEG: Data? = nil,
         scan: ScanPayload? = nil,
         quickReplies: [String]? = nil,
-        mood: ManduMood? = nil,
+        mood: MascotMood? = nil,
         serveDish: Dish? = nil,
         serveLang: String? = nil
     ) {
@@ -414,11 +415,11 @@ enum TasteOptions {
 
     static let onboardingQuestions: [(text: String, quick: [String])] = [
         (
-            "Hi, I'm **Mandu** 🥟, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
+            "Ribbit! Hi, I'm **Pip** 🐸, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
             ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
         ),
         (
-            "Got it. **Any allergies or diet rules?** (e.g. peanuts, shellfish, vegetarian, halal, no pork)",
+            "Got it! **Any allergies or diet rules?** (e.g. peanuts, shellfish, vegetarian, halal, no pork)",
             ["No allergies", "Shellfish allergy", "Vegetarian"]
         ),
         (

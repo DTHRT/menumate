@@ -8,28 +8,32 @@ struct DiaryView: View {
             List {
                 Section("🍽️ Dishes you ordered") {
                     if appState.orders.isEmpty {
-                        Text("Nothing yet. Tap \"I'll order this\" on a dish and MenuMate will learn your taste.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            FrogMascotView(mood: .happy, size: 40, animated: true)
+                            Text("Nothing yet. Tap \"I'll order this\" on a dish and Pip will remember your taste.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
                     } else {
                         FlowLayout(spacing: 8) {
                             ForEach(appState.orders) { order in
                                 HStack(spacing: 5) {
                                     Text(order.englishName ?? order.dishName)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(Theme.textPrimary)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.greenDark)
                                     if let eng = order.englishName, eng != order.dishName {
                                         Text(order.dishName)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Theme.textSecondary)
                                     }
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(Theme.orangeSoft, in: Capsule())
-                                .overlay(Capsule().stroke(Theme.orangeBorder, lineWidth: 1))
+                                .mmGlassCapsule(tint: Theme.green.opacity(0.16))
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 4)
                     }
                 }
@@ -41,11 +45,12 @@ struct DiaryView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Button("Try sample Korean menu") {
+                                Haptics.light()
                                 appState.selectedTab = .chat
                                 Task { await appState.scanSampleMenu() }
                             }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.orange)
+                            .foregroundStyle(Theme.green)
                         }
                         .padding(.vertical, 4)
                     } else {
@@ -61,7 +66,7 @@ struct DiaryView: View {
                                         let lang = result.restaurantLanguage.map { " · \($0)" } ?? ""
                                         Text("\(scan.formattedDate) · \(result.dishes.count) dishes\(lang)")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Theme.textSecondary)
                                         let pickNames = result.topPicks
                                             .compactMap { $0.index < result.dishes.count ? result.dishes[$0.index].englishName : nil }
                                         Text(pickNames.isEmpty ? "View menu" : pickNames.joined(separator: " · "))
@@ -76,6 +81,8 @@ struct DiaryView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AmbientGreenBackdrop())
             .navigationTitle("Food Diary")
             .refreshable {
                 await appState.loadDiary()
@@ -97,16 +104,17 @@ struct ScanDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 10) {
-                    ManduView(mood: .happy, size: 38)
+                HStack(spacing: 12) {
+                    FrogMascotView(mood: .celebrate, size: 42, animated: true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Mandu's top \(scan.result.topPicks.count) for you")
+                        Text("Pip's top \(scan.result.topPicks.count) for you")
                             .font(.title3.weight(.bold))
+                            .foregroundStyle(Theme.textPrimary)
                         let lang = scan.result.restaurantLanguage.map { " · \($0) menu" } ?? ""
                         let curr = scan.result.currency.map { " · \($0)" } ?? ""
                         Text("\(scan.result.dishes.count) dishes read\(lang)\(curr)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -122,25 +130,26 @@ struct ScanDetailView: View {
                                         Text("#\(rank + 1) for you")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(.white)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(Theme.orange, in: Capsule())
-                                            .padding(8)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .mmGlassCapsule(tint: Theme.green.opacity(0.85))
+                                            .padding(10)
                                     }
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text("✨ \(pick.reason)")
                                             .font(.caption.weight(.semibold))
-                                            .foregroundStyle(Theme.orangeDark)
+                                            .foregroundStyle(Theme.greenDark)
                                             .lineLimit(2)
                                         HStack {
                                             Text(dish.englishName)
                                                 .font(.headline.weight(.bold))
+                                                .foregroundStyle(Theme.textPrimary)
                                                 .lineLimit(1)
                                             Spacer()
                                             if !dish.price.isEmpty {
                                                 Text(dish.price)
                                                     .font(.caption)
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(Theme.textSecondary)
                                             }
                                         }
                                         HStack(spacing: 4) {
@@ -152,10 +161,11 @@ struct ScanDetailView: View {
                                             }
                                         }
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.textSecondary)
 
                                         HStack(spacing: 8) {
                                             Button {
+                                                Haptics.success()
                                                 Task {
                                                     if await appState.recordOrderQuick(scanId: scan.id, dish: dish) {
                                                         orderedIndices.insert(pick.index)
@@ -163,18 +173,20 @@ struct ScanDetailView: View {
                                                 }
                                             } label: {
                                                 Text(orderedIndices.contains(pick.index) ? "✓ Saved" : "I ordered this")
-                                                    .font(.caption.weight(.semibold))
+                                                    .font(.caption.weight(.bold))
                                                     .frame(maxWidth: .infinity)
                                                     .padding(.vertical, 8)
                                                     .background(
-                                                        orderedIndices.contains(pick.index) ? Color.green : Theme.orange,
-                                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        orderedIndices.contains(pick.index) ? Theme.greenDark : Theme.green,
+                                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                                                     )
                                                     .foregroundStyle(.white)
                                             }
+                                            .buttonStyle(BouncyButtonStyle())
                                             .disabled(orderedIndices.contains(pick.index))
 
                                             Button {
+                                                Haptics.light()
                                                 appState.showServer = ShowServerSelection(
                                                     dish: dish,
                                                     language: scan.result.restaurantLanguage
@@ -183,17 +195,20 @@ struct ScanDetailView: View {
                                                 Text("🙋")
                                                     .padding(.horizontal, 10)
                                                     .padding(.vertical, 7)
-                                                    .background(Color(red: 0.11, green: 0.10, blue: 0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                    .background(Theme.textPrimary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                             }
+                                            .buttonStyle(BouncyButtonStyle())
                                         }
                                         .padding(.top, 4)
                                     }
                                     .padding(12)
                                 }
                                 .frame(width: 260)
-                                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 1))
+                                .background(Color(.systemBackground).opacity(0.95), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.greenBorder, lineWidth: 1))
+                                .shadow(color: Theme.greenDark.opacity(0.08), radius: 8, y: 3)
                                 .onTapGesture {
+                                    Haptics.light()
                                     appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
                                 }
                             }
@@ -205,6 +220,7 @@ struct ScanDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Full menu (\(scan.result.dishes.count) dishes)")
                         .font(.headline.weight(.bold))
+                        .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 16)
 
                     ForEach(Array(scan.result.dishes.enumerated()), id: \.offset) { idx, dish in
@@ -213,6 +229,7 @@ struct ScanDetailView: View {
                         let hit = dish.matchingAllergens(for: appState.userAllergies)
 
                         Button {
+                            Haptics.light()
                             appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
                         } label: {
                             HStack(spacing: 12) {
@@ -235,7 +252,7 @@ struct ScanDetailView: View {
                                         if !dish.price.isEmpty {
                                             Text(dish.price)
                                                 .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Theme.textSecondary)
                                         }
                                     }
                                     HStack(spacing: 4) {
@@ -245,14 +262,14 @@ struct ScanDetailView: View {
                                         if rank >= 0 {
                                             Text("top pick")
                                                 .font(.caption2.weight(.bold))
-                                                .foregroundStyle(Theme.orangeDark)
+                                                .foregroundStyle(Theme.greenDark)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 1)
-                                                .background(Theme.orangeSoft, in: Capsule())
+                                                .background(Theme.greenSoft, in: Capsule())
                                         }
                                     }
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.textSecondary)
 
                                     if !hit.isEmpty {
                                         Text("⚠️ \(hit.joined(separator: ", ").lowercased())")
@@ -261,23 +278,22 @@ struct ScanDetailView: View {
                                     } else {
                                         Text(dish.description)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Theme.textSecondary)
                                             .lineLimit(2)
                                     }
                                 }
                             }
                             .padding(12)
-                            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border, lineWidth: 1))
+                            .mmGlassCard(cornerRadius: 16)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle(scale: 0.98))
                         .padding(.horizontal, 16)
                     }
                 }
             }
             .padding(.vertical, 16)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(AmbientGreenBackdrop())
         .navigationTitle("Menu Results")
         .navigationBarTitleDisplayMode(.inline)
     }

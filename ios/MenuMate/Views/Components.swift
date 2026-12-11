@@ -1,16 +1,24 @@
 import SwiftUI
 
-// MARK: - Brand Theme
+// MARK: - Brand Theme (Fresh Emerald & Duolingo-inspired Green)
 
 enum Theme {
-    static let orange = Color(red: 0.918, green: 0.345, blue: 0.047)       // #EA580C (orange-600)
-    static let orangeDark = Color(red: 0.761, green: 0.255, blue: 0.047)   // #C2410C (orange-700)
-    static let orangeSoft = Color(red: 1.0, green: 0.969, blue: 0.929)     // #FFF7ED (orange-50)
-    static let orangeBorder = Color(red: 0.996, green: 0.843, blue: 0.667) // #FED7AA (orange-200)
-    static let surface = Color(red: 0.980, green: 0.980, blue: 0.976)      // #FAFAF9 (stone-50)
-    static let border = Color(red: 0.906, green: 0.898, blue: 0.894)       // #E7E5E4 (stone-200)
-    static let textPrimary = Color(red: 0.110, green: 0.098, blue: 0.090)  // #1C1917 (stone-900)
-    static let textSecondary = Color(red: 0.471, green: 0.443, blue: 0.424)// #78716C (stone-500)
+    static let green = Color(red: 0.133, green: 0.725, blue: 0.310)        // #22B94F primary vibrant green
+    static let greenBright = Color(red: 0.345, green: 0.800, blue: 0.008)  // #58CC02 playful lime highlight
+    static let greenDark = Color(red: 0.082, green: 0.502, blue: 0.239)    // #15803D rich emerald text
+    static let greenSoft = Color(red: 0.925, green: 0.992, blue: 0.945)    // #ECFDF1 fresh mint tint
+    static let greenBorder = Color(red: 0.733, green: 0.969, blue: 0.816)  // #BBF7D0 soft mint border
+    static let mintGlow = Color(red: 0.863, green: 0.988, blue: 0.906)     // #DCFCE7 ambient glass tint
+    static let surface = Color(red: 0.969, green: 0.988, blue: 0.973)      // #F7FBF8 crisp green-tinted white
+    static let border = Color(red: 0.886, green: 0.925, blue: 0.898)       // #E2ECE5 subtle sage border
+    static let textPrimary = Color(red: 0.067, green: 0.110, blue: 0.082)  // #111C15 deep forest ink
+    static let textSecondary = Color(red: 0.333, green: 0.408, blue: 0.361)// #55685C muted sage ink
+
+    static let greenGradient = LinearGradient(
+        colors: [greenBright, green],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 }
 
 // MARK: - Spice Indicator
@@ -58,7 +66,7 @@ struct DishPhotoView: View {
                         ZStack {
                             placeholder
                             ProgressView()
-                                .tint(Theme.orange)
+                                .tint(Theme.green)
                         }
                     @unknown default:
                         placeholder
@@ -87,8 +95,8 @@ struct DishPhotoView: View {
     private var placeholder: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.996, green: 0.843, blue: 0.667),
-                Color(red: 0.996, green: 0.953, blue: 0.780)
+                Color(red: 0.733, green: 0.969, blue: 0.816),
+                Color(red: 0.863, green: 0.988, blue: 0.906)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing

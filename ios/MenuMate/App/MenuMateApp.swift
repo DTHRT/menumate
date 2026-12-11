@@ -7,7 +7,7 @@ struct MenuMateApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView(appState: appState)
-                .tint(Theme.orange)
+                .tint(Theme.green)
                 .task {
                     await appState.bootstrapIfNeeded()
                 }
@@ -22,7 +22,7 @@ struct RootTabView: View {
         TabView(selection: $appState.selectedTab) {
             ChatView(appState: appState)
                 .tabItem {
-                    Label("Mandu", systemImage: "bubble.left.and.bubble.right.fill")
+                    Label("Pip", systemImage: "bubble.left.and.bubble.right.fill")
                 }
                 .tag(AppTab.chat)
 

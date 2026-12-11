@@ -175,12 +175,13 @@ final class AppState {
                     self.profile = try? await client.getProfile(userId: uid)
                 }
                 onboardingStep = 3
+                Haptics.success()
                 messages.append(
                     ChatMessage(
                         role: .assistant,
                         text: "✅ \(res.reply)\n\n💡 **You can change your preferences anytime** — just tell me here, e.g. \"I'm vegetarian now\".",
                         quickReplies: ["Try a sample Korean menu"],
-                        mood: .happy
+                        mood: .celebrate
                     )
                 )
                 persistChat()
@@ -299,13 +300,14 @@ final class AppState {
             )
 
             let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
+            if risky { Haptics.warning() } else { Haptics.success() }
             messages.append(
                 ChatMessage(
                     role: .assistant,
                     text: "I read **\(result.dishes.count) dishes**\(langPart). Here are my **top \(result.topPicks.count) for you** 👇 Tap a card for details.",
                     scan: ScanPayload(id: scanId, result: result),
                     quickReplies: ["Show me other options", "I want a soup 🍲"],
-                    mood: risky ? .warn : .happy
+                    mood: risky ? .warn : .celebrate
                 )
             )
 
@@ -375,12 +377,13 @@ final class AppState {
                 return (msg.role, t)
             }
             let res = try await client.invokeChat(task: "chat", messages: history, context: extra)
+            Haptics.success()
             messages.append(
                 ChatMessage(
                     role: .assistant,
                     text: "Great choice — saved to your food diary 📒\n\n\(res.reply)",
                     quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
-                    mood: .happy
+                    mood: .celebrate
                 )
             )
             messages.append(

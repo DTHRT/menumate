@@ -9,33 +9,37 @@ struct ShowServerView: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.white
-                .ignoresSafeArea()
+            LinearGradient(
+                colors: [Color.white, Theme.greenSoft.opacity(0.65)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 24) {
                 Spacer()
 
                 Text("Turn your phone to the server")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.textSecondary)
 
                 Text(dish.originalName)
                     .font(.system(size: 52, weight: .heavy, design: .rounded))
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal)
 
                 if let language, let phrase = TasteOptions.pleasePhrase[language] {
                     Text(phrase)
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(Theme.orange)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(Theme.green)
                         .multilineTextAlignment(.center)
                 }
 
                 Text(dish.price.isEmpty ? dish.englishName : "\(dish.englishName) · \(dish.price)")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
 
                 if !allergies.isEmpty {
@@ -55,12 +59,14 @@ struct ShowServerView: View {
             .onTapGesture { dismiss() }
 
             Button {
+                Haptics.light()
                 dismiss()
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
+                Image(systemName: "xmark")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .mmGlassCircle(interactive: true)
                     .padding()
             }
             .accessibilityLabel("Close")

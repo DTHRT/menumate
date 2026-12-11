@@ -16,32 +16,50 @@ struct TasteProfileView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: 14) {
+                        FrogMascotView(mood: savedToast ? .celebrate : .happy, size: 54, animated: true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Pip's Taste Memory")
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(Theme.greenDark)
+                            Text("Tell Pip what you love & avoid so every menu scan hits the spot.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 Section("🌶️ Spice tolerance") {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         ForEach(TasteOptions.spiceLevels, id: \.value) { item in
                             let selected = spice == item.value
                             Button {
-                                spice = item.value
+                                Haptics.selection()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                                    spice = item.value
+                                }
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.icon)
                                         .font(.title2)
                                     Text(item.label)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.textPrimary)
+                                        .foregroundStyle(selected ? Theme.greenDark : Theme.textPrimary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(12)
                                 .background(
-                                    selected ? Theme.orangeSoft : Color(.secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    selected ? Theme.greenSoft : Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(selected ? Theme.orange : .clear, lineWidth: 2)
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(selected ? Theme.green : .clear, lineWidth: 2)
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle(scale: 0.95))
                         }
                     }
                     .padding(.vertical, 4)
@@ -56,16 +74,19 @@ struct TasteProfileView: View {
                         ForEach(TasteOptions.diets, id: \.self) { option in
                             let selected = diet.caseInsensitiveCompare(option) == .orderedSame
                             Button {
-                                diet = option
+                                Haptics.selection()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) {
+                                    diet = option
+                                }
                             } label: {
                                 Text(option)
-                                    .font(.subheadline.weight(.medium))
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(selected ? .white : Theme.textPrimary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(selected ? Theme.orange : Color(.secondarySystemBackground), in: Capsule())
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 8)
+                                    .background(selected ? Theme.green : Color(.secondarySystemBackground), in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle(scale: 0.94))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,14 +124,14 @@ struct TasteProfileView: View {
                                 ProgressView().tint(.white)
                             } else {
                                 Text(savedToast ? "✓ Saved to Supabase" : "Save taste profile")
-                                    .font(.headline)
+                                    .font(.headline.weight(.bold))
                             }
                             Spacer()
                         }
                         .padding(.vertical, 6)
                         .foregroundStyle(.white)
                     }
-                    .listRowBackground(savedToast ? Color.green : Theme.orange)
+                    .listRowBackground(savedToast ? Theme.greenDark : Theme.green)
                     .disabled(isSaving)
                 }
 
@@ -126,22 +147,25 @@ struct TasteProfileView: View {
                             }
                             Spacer()
                             Button("Sign up") {
+                                Haptics.light()
                                 appState.showAuthSheet = true
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.orange)
+                            .mmProminentGlassButton()
                         }
                     } else {
                         LabeledContent("Email", value: appState.session?.user.email ?? "Signed in")
                     }
 
                     Button(role: .destructive) {
+                        Haptics.warning()
                         Task { await appState.signOutAndRestartGuest() }
                     } label: {
                         Text(appState.isGuest ? "Reset guest session" : "Sign out")
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AmbientGreenBackdrop())
             .navigationTitle("My Taste")
             .onAppear(perform: syncFromProfile)
             .task(id: appState.profile) {
@@ -155,20 +179,23 @@ struct TasteProfileView: View {
             ForEach(options, id: \.self) { option in
                 let selected = selection.wrappedValue.contains { $0.caseInsensitiveCompare(option) == .orderedSame }
                 Button {
-                    if selected {
-                        selection.wrappedValue.removeAll { $0.caseInsensitiveCompare(option) == .orderedSame }
-                    } else {
-                        selection.wrappedValue.append(option)
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) {
+                        if selected {
+                            selection.wrappedValue.removeAll { $0.caseInsensitiveCompare(option) == .orderedSame }
+                        } else {
+                            selection.wrappedValue.append(option)
+                        }
                     }
                 } label: {
                     Text(option)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(selected ? .white : Theme.textPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(selected ? Theme.orange : Color(.secondarySystemBackground), in: Capsule())
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(selected ? Theme.green : Color(.secondarySystemBackground), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BouncyButtonStyle(scale: 0.94))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -200,10 +227,16 @@ struct TasteProfileView: View {
                 notes: notes
             )
             try await appState.saveProfile(updated)
-            savedToast = true
+            Haptics.success()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                savedToast = true
+            }
             try? await Task.sleep(for: .seconds(2))
-            savedToast = false
+            withAnimation {
+                savedToast = false
+            }
         } catch {
+            Haptics.warning()
             errorMessage = error.localizedDescription
         }
     }
