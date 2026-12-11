@@ -11,11 +11,42 @@ const json = (body: unknown, status = 200) =>
 
 const ALLERGENS = ["Peanuts", "Tree nuts", "Shellfish", "Fish", "Dairy", "Eggs", "Gluten", "Soy", "Sesame"];
 
+const ALLERGY_SYNONYMS: [RegExp, string][] = [
+  [/peanut|арахис/i, "Peanuts"],
+  [/tree ?nut|almond|walnut|cashew|pistachio|hazelnut|\bnuts?\b|орех/i, "Tree nuts"],
+  [/shellfish|shrimp|prawn|crab|lobster|clam|mussel|oyster|squid|octopus|креветк|краб|моллюск|морепродукт/i, "Shellfish"],
+  [/\bfish|рыб/i, "Fish"],
+  [/dairy|milk|cheese|lactose|молок|лактоз|сыр/i, "Dairy"],
+  [/\beggs?\b|яйц/i, "Eggs"],
+  [/gluten|wheat|глютен|пшениц/i, "Gluten"],
+  [/\bsoy|tofu|сои|соя/i, "Soy"],
+  [/sesame|кунжут/i, "Sesame"],
+];
+
+function normalizeAllergies(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    const s = String(item ?? "").trim();
+    if (!s) continue;
+    const exact = ALLERGENS.find((a) => a.toLowerCase() === s.toLowerCase());
+    if (exact) {
+      out.add(exact);
+      continue;
+    }
+    for (const [re, canonical] of ALLERGY_SYNONYMS) {
+      if (re.test(s)) out.add(canonical);
+    }
+  }
+  return [...out];
+}
+
 const SYSTEM = `You are MenuMate, an ultra-concise food buddy for travelers.
 Always answer in the user's language (default English).
 STRICT BREVITY RULES:
 - Max 1-2 short sentences (under 35 words total), OR at most 3 tiny bullets (under 8 words each).
 - Zero filler: NEVER say "Great!", "Sure!", "Feel free to...", "I've noted that...", or repeat what the user just said. Put only actionable facts in bold (**bold**), max 1 emoji.
+- FOOD SAFETY: NEVER say a dish is safe if it may contain the user's allergens or violate their diet (including hidden broths, sauces, eggs, or fish cakes). When someone has allergies, remind them to confirm with the server.
 Respond with JSON only: {"reply":"...","quick_replies":["short","options"],"profile_update":null,"repick":null}
 - repick: if a menu was scanned and the user asks for other/different dishes (e.g. "something else", "soup", "no meat", "покажи другие"), set it to a short English description ("different dishes", "soup", "vegetarian") and make reply 4-6 words like "Other picks from this menu 👇". Otherwise null.
 - quick_replies: 0-3 short tappable answers (2-4 words each), else [].
@@ -86,7 +117,7 @@ Deno.serve(async (req) => {
       const row = {
         id: user.id,
         spice: Math.max(0, Math.min(3, Math.round(Number(pu.spice ?? profile?.spice ?? 1)))),
-        allergies: (Array.isArray(pu.allergies) ? pu.allergies : []).filter((a: string) => ALLERGENS.includes(a)),
+        allergies: normalizeAllergies(pu.allergies ?? profile?.allergies ?? []),
         diet: typeof pu.diet === "string" && pu.diet ? pu.diet : "none",
         favorites: Array.isArray(pu.favorites) ? pu.favorites.map(String).slice(0, 12) : [],
         dislikes: Array.isArray(pu.dislikes) ? pu.dislikes.map(String).slice(0, 12) : [],

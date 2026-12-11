@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { offlineRepick, samplePicks } from "./fallback.ts";
-import { filterSafePicks, inferContains } from "./diet.ts";
+import { enrichDishSafety, filterSafePicks } from "./diet.ts";
 import { dishImage } from "./images.ts";
 
 const cors = {
@@ -64,10 +64,7 @@ Deno.serve(async (req) => {
         supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
       ]);
       if (!old) return json({ error: "Menu not found" }, 404);
-      const dishes = (old.result.dishes ?? []).map((d: Record<string, unknown>) => ({
-        ...d,
-        contains: [...inferContains(d)],
-      }));
+      const dishes = (old.result.dishes ?? []).map((d: Record<string, unknown>) => enrichDishSafety(d));
 
       const ai = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
@@ -97,7 +94,7 @@ Deno.serve(async (req) => {
       }
 
       await addImages(picks, dishes);
-      const result = { ...old.result, top_picks: picks };
+      const result = { ...old.result, dishes, top_picks: picks };
       const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
       if (scanErr) return json({ error: scanErr.message }, 500);
 
@@ -162,11 +159,9 @@ Deno.serve(async (req) => {
       if (!sample) return json({ error: "MenuMate's menu reader is temporarily unavailable. Try the sample Korean menu for now." }, 503);
       result = samplePicks(profile, (orders ?? []).map((o: { dish_name?: string; english_name?: string }) => `${o.dish_name ?? ""} ${o.english_name ?? ""}`));
     }
-    result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) => ({
-      ...d,
-      allergens: Array.isArray(d.allergens) ? d.allergens : [],
-      contains: [...inferContains(d)],
-    }));
+    result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) =>
+      enrichDishSafety({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] })
+    );
     // Deterministic server-side safety guard on initial scans too!
     result.top_picks = filterSafePicks(
       Array.isArray(result.top_picks) ? result.top_picks : [],
