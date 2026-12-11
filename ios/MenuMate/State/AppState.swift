@@ -25,10 +25,34 @@ final class AppState {
     var orders: [OrderRecord] = []
     var isLoadingDiary = false
 
+    // Mascot selection (persisted in UserDefaults)
+    var selectedMascot: MascotCharacter = {
+        if let raw = UserDefaults.standard.string(forKey: "menumate-mascot-v1"),
+           let char = MascotCharacter(rawValue: raw) {
+            return char
+        }
+        return .bao
+    }()
+    var hasChosenMascot: Bool = UserDefaults.standard.bool(forKey: "menumate-mascot-chosen-v1")
+    var showMascotPicker = false
+
     // Active sheets
     var dishSheet: DishSheetSelection?
     var showServer: ShowServerSelection?
     var showAuthSheet = false
+
+    func selectMascot(_ mascot: MascotCharacter) {
+        selectedMascot = mascot
+        hasChosenMascot = true
+        UserDefaults.standard.set(mascot.rawValue, forKey: "menumate-mascot-v1")
+        UserDefaults.standard.set(true, forKey: "menumate-mascot-chosen-v1")
+
+        // Refresh greeting if user hasn't answered onboarding yet
+        if onboardingStep == 0, messages.count == 1, messages[0].role == .assistant {
+            let q = TasteOptions.firstOnboardingQuestion(for: mascot)
+            messages[0].text = q.text
+        }
+    }
 
     private var didBootstrap = false
     private let client = SupabaseClient.shared
@@ -94,7 +118,7 @@ final class AppState {
             if loadedProfile == nil {
                 clearPersistedChat(for: sess.user.id)
                 self.onboardingStep = 0
-                let q = TasteOptions.onboardingQuestions[0]
+                let q = TasteOptions.firstOnboardingQuestion(for: selectedMascot)
                 self.messages = [ChatMessage(role: .assistant, text: q.text, quickReplies: q.quick, mood: .happy)]
                 self.chatContext = ChatContext()
             } else {
@@ -129,7 +153,7 @@ final class AppState {
         chatContext = ChatContext()
         if profile == nil {
             onboardingStep = 0
-            let q = TasteOptions.onboardingQuestions[0]
+            let q = TasteOptions.firstOnboardingQuestion(for: selectedMascot)
             messages = [ChatMessage(role: .assistant, text: q.text, quickReplies: q.quick, mood: .happy)]
         } else {
             onboardingStep = 3

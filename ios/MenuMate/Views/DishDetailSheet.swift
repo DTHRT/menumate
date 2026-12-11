@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DishDetailSheet: View {
     let selection: DishSheetSelection
+    let mascot: MascotCharacter
     let allergies: [String]
     let onChoose: () -> Void
     let onServe: (Dish) -> Void
@@ -57,10 +58,10 @@ struct DishDetailSheet: View {
                                 }
 
                                 if !selection.pick.reason.isEmpty {
-                                    HStack(alignment: .top, spacing: 10) {
-                                        FrogMascotView(mood: .celebrate, size: 34, animated: true)
+                                    HStack(alignment: .top, spacing: 12) {
+                                        MascotView(character: mascot, mood: .celebrate, size: 46, animated: true)
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text("WHY PIP PICKED THIS")
+                                            Text("WHY \(mascot.displayName.uppercased()) PICKED THIS")
                                                 .font(.caption2.weight(.bold))
                                                 .foregroundStyle(Theme.greenDark)
                                             Text(selection.pick.reason)

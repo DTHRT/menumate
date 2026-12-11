@@ -22,12 +22,18 @@ struct AuthSheet: View {
 
                 ScrollView {
                     VStack(spacing: 24) {
-                        VStack(spacing: 8) {
-                            FrogMascotView(mood: .celebrate, size: 88, animated: true)
+                        VStack(spacing: 10) {
+                            MascotView(
+                                character: appState.selectedMascot,
+                                mood: .celebrate,
+                                size: 96,
+                                animated: true,
+                                shape: .roundedRect(26)
+                            )
                             Text("MenuMate")
                                 .font(.title.weight(.heavy))
                                 .foregroundStyle(Theme.greenDark)
-                            Text("Keep your taste profile & food diary synced with Pip.")
+                            Text("Keep your taste profile & food diary synced with \(appState.selectedMascot.displayName).")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textSecondary)
                                 .multilineTextAlignment(.center)
