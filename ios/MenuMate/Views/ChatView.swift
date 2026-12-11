@@ -9,6 +9,9 @@ struct ChatView: View {
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var expandedMenus: Set<String> = []
+    @State private var isAutoScrollEnabled = true
+    @State private var userIsDragging = false
+    @State private var isNearBottom = true
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -17,55 +20,103 @@ struct ChatView: View {
                 AmbientGreenBackdrop()
 
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 18) {
-                            if appState.isGuest {
-                                guestBanner
-                                    .transition(.move(edge: .top).combined(with: .opacity))
-                            }
+                    ZStack(alignment: .bottomTrailing) {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 16) {
+                                if appState.isGuest {
+                                    guestBanner
+                                        .padding(.horizontal, 16)
+                                        .transition(.move(edge: .top).combined(with: .opacity))
+                                }
 
-                            ForEach(appState.messages) { message in
-                                messageRow(message)
-                                    .id(message.id)
-                                    .transition(
-                                        .asymmetric(
-                                            insertion: .move(edge: .bottom)
-                                                .combined(with: .opacity)
-                                                .combined(with: .scale(scale: 0.96, anchor: .bottom)),
-                                            removal: .opacity
+                                ForEach(appState.messages) { message in
+                                    messageRow(message)
+                                        .id(message.id)
+                                        .transition(
+                                            .asymmetric(
+                                                insertion: .move(edge: .bottom)
+                                                    .combined(with: .opacity)
+                                                    .combined(with: .scale(scale: 0.97, anchor: .bottom)),
+                                                removal: .opacity
+                                            )
                                         )
-                                    )
-                            }
+                                }
 
-                            if let busy = appState.busyLabel {
-                                thinkingRow(busy)
-                                    .id("busy-indicator")
-                                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                            }
+                                if let busy = appState.busyLabel {
+                                    thinkingRow(busy)
+                                        .padding(.horizontal, 16)
+                                        .id("busy-indicator")
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                }
 
-                            Color.clear
-                                .frame(height: 16)
-                                .id("bottom-anchor")
+                                Color.clear
+                                    .frame(height: 16)
+                                    .id("bottom-anchor")
+                                    .onAppear {
+                                        isNearBottom = true
+                                        if !userIsDragging {
+                                            isAutoScrollEnabled = true
+                                        }
+                                    }
+                                    .onDisappear {
+                                        isNearBottom = false
+                                    }
+                            }
+                            .padding(.top, 12)
+                            .animation(.spring(response: 0.40, dampingFraction: 0.84), value: appState.messages.count)
+                            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: appState.busyLabel != nil)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 12)
-                        .animation(.spring(response: 0.42, dampingFraction: 0.8), value: appState.messages.count)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: appState.busyLabel != nil)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: appState.messages.count) { _, _ in
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        .scrollDismissesKeyboard(.interactively)
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 6)
+                                .onChanged { _ in
+                                    userIsDragging = true
+                                    isAutoScrollEnabled = false
+                                }
+                                .onEnded { _ in
+                                    userIsDragging = false
+                                    if isNearBottom {
+                                        isAutoScrollEnabled = true
+                                    }
+                                }
+                        )
+                        .onChange(of: appState.messages.count) { _, _ in
+                            scrollToBottomIfAllowed(proxy, animated: true)
+                        }
+                        .onChange(of: appState.busyLabel) { _, _ in
+                            scrollToBottomIfAllowed(proxy, animated: true)
+                        }
+                        .onChange(of: appState.streamingText) { _, _ in
+                            scrollToBottomIfAllowed(proxy, animated: false)
+                        }
+                        .onChange(of: appState.streamingMessageId) { _, newId in
+                            if newId == nil {
+                                scrollToBottomIfAllowed(proxy, animated: true)
+                            }
+                        }
+
+                        if !isNearBottom {
+                            Button {
+                                Haptics.light()
+                                isAutoScrollEnabled = true
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                                }
+                            } label: {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(Theme.greenDark)
+                                    .frame(width: 38, height: 38)
+                                    .mmGlassCircle(tint: Theme.green.opacity(0.14), interactive: true)
+                            }
+                            .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                            .padding(.trailing, 18)
+                            .padding(.bottom, 12)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            .accessibilityLabel("Scroll to latest message")
                         }
                     }
-                    .onChange(of: appState.busyLabel) { _, _ in
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                        }
-                    }
-                    .onChange(of: appState.streamingText) { _, _ in
-                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                    }
+                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isNearBottom)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -85,11 +136,11 @@ struct ChatView: View {
                             MascotView(
                                 character: appState.selectedMascot,
                                 mood: headerMood,
-                                size: 34,
+                                size: 32,
                                 animated: true
                             )
                             Text("MenuMate")
-                                .font(.headline.weight(.heavy))
+                                .font(.headline.weight(.bold))
                                 .foregroundStyle(Theme.greenDark)
                         }
                     }
@@ -100,9 +151,11 @@ struct ChatView: View {
                     if appState.onboardingStep == 3 {
                         Button {
                             Haptics.light()
+                            isAutoScrollEnabled = true
                             appState.startNewChat()
                         } label: {
                             Image(systemName: "square.and.pencil")
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Theme.greenDark)
                         }
                         .accessibilityLabel("New chat")
@@ -116,15 +169,28 @@ struct ChatView: View {
                     defer { selectedPhotoItem = nil }
                     if let data = try? await newItem.loadTransferable(type: Data.self),
                        let image = UIImage(data: data) {
+                        isAutoScrollEnabled = true
                         await appState.scanMenu(image: image)
                     }
                 }
             }
             .sheet(isPresented: $showCamera) {
                 CameraPicker { image in
+                    isAutoScrollEnabled = true
                     Task { await appState.scanMenu(image: image) }
                 }
             }
+        }
+    }
+
+    private func scrollToBottomIfAllowed(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard isAutoScrollEnabled, !userIsDragging else { return }
+        if animated {
+            withAnimation(.easeOut(duration: 0.28)) {
+                proxy.scrollTo("bottom-anchor", anchor: .bottom)
+            }
+        } else {
+            proxy.scrollTo("bottom-anchor", anchor: .bottom)
         }
     }
 
@@ -133,7 +199,7 @@ struct ChatView: View {
     private var guestBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
-                .font(.title3.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.green)
             Text("Trying as guest. **Sign up** to sync your taste profile & diary.")
                 .font(.footnote)
@@ -148,8 +214,8 @@ struct ChatView: View {
             .mmProminentGlassButton()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .mmGlassCard(cornerRadius: 18, tint: Theme.green.opacity(0.14), interactive: false)
+        .padding(.vertical, 10)
+        .mmGlassCard(cornerRadius: 18, tint: Theme.green.opacity(0.12), interactive: false)
     }
 
     // MARK: - Message Row
@@ -158,7 +224,7 @@ struct ChatView: View {
     private func messageRow(_ message: ChatMessage) -> some View {
         if message.role == .user {
             HStack {
-                Spacer(minLength: 48)
+                Spacer(minLength: 52)
                 if let jpeg = message.imageJPEG, let uiImage = UIImage(data: jpeg) {
                     Image(uiImage: uiImage)
                         .resizable()
@@ -167,9 +233,9 @@ struct ChatView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Theme.green.opacity(0.35), lineWidth: 1.5)
+                                .stroke(Theme.green.opacity(0.30), lineWidth: 1)
                         )
-                        .shadow(color: Theme.greenDark.opacity(0.14), radius: 10, y: 4)
+                        .shadow(color: Theme.greenDark.opacity(0.12), radius: 10, y: 4)
                 } else if let text = message.text {
                     Text(text)
                         .font(.body.weight(.medium))
@@ -177,183 +243,117 @@ struct ChatView: View {
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .background(Theme.greenGradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: Theme.green.opacity(0.24), radius: 8, y: 3)
+                        .shadow(color: Theme.green.opacity(0.20), radius: 8, y: 3)
                 }
             }
+            .padding(.horizontal, 16)
         } else {
             let mood: MascotMood = message.mood ?? ((message.text?.hasPrefix("⚠️") == true) ? .warn : .happy)
             let isStreaming = appState.streamingMessageId == message.id
             let shownText = isStreaming ? appState.streamingText : (message.text ?? "")
 
-            HStack(alignment: .top, spacing: 10) {
-                MascotView(
-                    character: appState.selectedMascot,
-                    mood: mood,
-                    size: 46,
-                    animated: message.id == appState.messages.last?.id
-                )
-                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 12) {
+                // Assistant bubble row (indented with mascot)
+                HStack(alignment: .top, spacing: 10) {
+                    MascotView(
+                        character: appState.selectedMascot,
+                        mood: mood,
+                        size: 44,
+                        animated: message.id == appState.messages.last?.id
+                    )
+                    .padding(.top, 2)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    if !shownText.isEmpty || isStreaming {
-                        MarkdownTextView(text: isStreaming ? streamingMarkdown(shownText) : shownText)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
-                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !shownText.isEmpty || isStreaming {
+                            MarkdownTextView(text: isStreaming ? streamingMarkdown(shownText) : shownText)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 11)
+                                .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
+                        }
 
-                    if !isStreaming, let serveDish = message.serveDish {
-                        Button {
-                            Haptics.medium()
-                            appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("🙋 SHOW THE SERVER")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(Theme.mintGlow)
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text(serveDish.originalName)
-                                        .font(.title3.weight(.bold))
-                                        .foregroundStyle(.white)
-                                    if !appState.userAllergies.isEmpty {
-                                        Text("+ allergy note")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.72))
+                        if !isStreaming, let serveDish = message.serveDish {
+                            Button {
+                                Haptics.medium()
+                                appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label("SHOW THE SERVER", systemImage: "hand.raised.fill")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(Theme.mintGlow)
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text(serveDish.originalName)
+                                            .font(.title3.weight(.bold))
+                                            .foregroundStyle(.white)
+                                        if !appState.userAllergies.isEmpty {
+                                            Text("+ allergy note")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(Color(red: 1.0, green: 0.75, blue: 0.75))
+                                        }
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .background(
+                                    LinearGradient(
+                                        colors: [Theme.textPrimary, Theme.greenDark],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                )
+                                .shadow(color: Theme.greenDark.opacity(0.20), radius: 10, y: 4)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(
-                                LinearGradient(
-                                    colors: [Theme.textPrimary, Theme.greenDark],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            )
-                            .shadow(color: Theme.greenDark.opacity(0.22), radius: 10, y: 4)
-                        }
-                        .buttonStyle(BouncyButtonStyle())
-                    }
-
-                    if !isStreaming, let scan = message.scan {
-                        picksCarousel(scan: scan)
-                        fullMenuAccordion(scan: scan)
-                    }
-
-                    if !isStreaming,
-                       message.id == appState.messages.last?.id,
-                       appState.busyLabel == nil,
-                       let replies = message.quickReplies, !replies.isEmpty {
-                        GlassGroup(spacing: 8) {
-                            FlowLayout(spacing: 8) {
-                                ForEach(replies, id: \.self) { chip in
-                                    Button {
-                                        Haptics.light()
-                                        Task { await appState.sendMessage(chip) }
-                                    } label: {
-                                        Text(chip)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Theme.greenDark)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 8)
-                                            .mmGlassCapsule(tint: Theme.green.opacity(0.18), interactive: true)
-                                    }
-                                    .buttonStyle(BouncyButtonStyle(scale: 0.94))
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .buttonStyle(BouncyButtonStyle())
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
+                .padding(.horizontal, 16)
 
-    // MARK: - Top Picks Carousel
-
-    private func picksCarousel(scan: ScanPayload) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(Array(scan.result.topPicks.enumerated()), id: \.offset) { rank, pick in
-                    if pick.index >= 0 && pick.index < scan.result.dishes.count {
-                        let dish = scan.result.dishes[pick.index]
-                        let hit = dish.matchingAllergens(for: appState.userAllergies)
-                        Button {
+                // Full-bleed edge-to-edge native snapping carousel (never clipped on left!)
+                if !isStreaming, let scan = message.scan {
+                    DishPicksCarouselView(
+                        scan: scan,
+                        userAllergies: appState.userAllergies,
+                        onSelect: { pick, rank in
                             Haptics.light()
                             appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 0) {
-                                ZStack(alignment: .topLeading) {
-                                    DishPhotoView(dish: dish, imageURLString: pick.image, height: 140)
-                                    Text("#\(rank + 1) for you")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .mmGlassCapsule(tint: Theme.green.opacity(0.85))
-                                        .padding(10)
-                                }
-
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text("✨ \(pick.reason)")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.greenDark)
-                                        .lineLimit(2)
-
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(dish.englishName)
-                                            .font(.headline.weight(.bold))
-                                            .foregroundStyle(Theme.textPrimary)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        if !dish.price.isEmpty {
-                                            Text(dish.price)
-                                                .font(.caption.weight(.medium))
-                                                .foregroundStyle(Theme.textSecondary)
-                                        }
-                                    }
-
-                                    HStack(spacing: 4) {
-                                        Text(dish.originalName)
-                                            .lineLimit(1)
-                                        Text("·")
-                                        PeppersView(level: dish.spice)
-                                        if let kcal = dish.kcal {
-                                            Text("· ~\(kcal) kcal")
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.textSecondary)
-
-                                    if !hit.isEmpty {
-                                        Text("⚠️ Contains \(hit.joined(separator: ", ").lowercased())")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.red)
-                                    }
-
-                                    Text("Tap for details →")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Theme.green)
-                                        .padding(.top, 2)
-                                }
-                                .padding(12)
-                            }
-                            .frame(width: 252)
-                            .background(Color(.systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .stroke(Theme.greenBorder.opacity(0.9), lineWidth: 1)
-                            )
-                            .shadow(color: Theme.greenDark.opacity(0.10), radius: 10, y: 4)
                         }
-                        .buttonStyle(BouncyButtonStyle(scale: 0.97))
+                    )
+
+                    fullMenuAccordion(scan: scan)
+                        .padding(.horizontal, 16)
+                }
+
+                // Quick reply chips
+                if !isStreaming,
+                   message.id == appState.messages.last?.id,
+                   appState.busyLabel == nil,
+                   let replies = message.quickReplies, !replies.isEmpty {
+                    GlassGroup(spacing: 8) {
+                        FlowLayout(spacing: 8) {
+                            ForEach(replies, id: \.self) { chip in
+                                Button {
+                                    Haptics.light()
+                                    isAutoScrollEnabled = true
+                                    Task { await appState.sendMessage(chip) }
+                                } label: {
+                                    Text(chip)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.greenDark)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .mmGlassCapsule(tint: Theme.green.opacity(0.16), interactive: true)
+                                }
+                                .buttonStyle(BouncyButtonStyle(scale: 0.94))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.leading, 70)
+                    .padding(.trailing, 16)
                 }
             }
-            .padding(.vertical, 6)
         }
     }
 
@@ -372,8 +372,11 @@ struct ChatView: View {
                     }
                 }
             } label: {
-                HStack {
-                    Text("📋 Full translated menu (\(scan.result.dishes.count) dishes)")
+                HStack(spacing: 9) {
+                    Image(systemName: "list.bullet.rectangle.portrait")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.green)
+                    Text("Full translated menu (\(scan.result.dishes.count))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.greenDark)
                     Spacer()
@@ -382,8 +385,8 @@ struct ChatView: View {
                         .foregroundStyle(Theme.green)
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 15)
+                .padding(.vertical, 13)
             }
             .buttonStyle(.plain)
 
@@ -399,7 +402,7 @@ struct ChatView: View {
                             Haptics.light()
                             appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
                         } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 11) {
                                 DishPhotoView(
                                     dish: dish,
                                     imageURLString: pick.image,
@@ -418,7 +421,7 @@ struct ChatView: View {
                                         Spacer(minLength: 4)
                                         if !dish.price.isEmpty {
                                             Text(dish.price)
-                                                .font(.caption)
+                                                .font(.caption.weight(.medium))
                                                 .foregroundStyle(Theme.textSecondary)
                                         }
                                     }
@@ -440,7 +443,7 @@ struct ChatView: View {
                                     .foregroundStyle(Theme.textSecondary)
 
                                     if !hit.isEmpty {
-                                        Text("⚠️ Contains \(hit.joined(separator: ", ").lowercased())")
+                                        Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.red)
                                     } else if !dish.description.isEmpty {
@@ -451,13 +454,13 @@ struct ChatView: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
                         .buttonStyle(.plain)
 
                         if idx < scan.result.dishes.count - 1 {
-                            Divider().padding(.leading, 74)
+                            Divider().padding(.leading, 76)
                         }
                     }
                 }
@@ -473,7 +476,7 @@ struct ChatView: View {
             MascotView(
                 character: appState.selectedMascot,
                 mood: .think,
-                size: 52,
+                size: 48,
                 animated: true
             )
             HStack(spacing: 8) {
@@ -509,17 +512,18 @@ struct ChatView: View {
                     }
                     Button {
                         Haptics.medium()
+                        isAutoScrollEnabled = true
                         Task { await appState.scanSampleMenu() }
                     } label: {
                         Label("Try Sample Korean Menu", systemImage: "sparkles")
                     }
                 } label: {
-                    Image(systemName: "camera.fill")
+                    Image(systemName: "camera")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(appState.onboardingStep == 3 && appState.busyLabel == nil ? Theme.greenDark : .secondary)
                         .frame(width: 42, height: 42)
                         .mmGlassCircle(
-                            tint: appState.onboardingStep == 3 ? Theme.green.opacity(0.22) : nil,
+                            tint: appState.onboardingStep == 3 ? Theme.green.opacity(0.18) : nil,
                             interactive: true
                         )
                 }
@@ -539,6 +543,7 @@ struct ChatView: View {
 
                 Button {
                     Haptics.light()
+                    isAutoScrollEnabled = true
                     let text = inputText
                     inputText = ""
                     isInputFocused = false
@@ -580,5 +585,152 @@ struct ChatView: View {
 
     private var canSend: Bool {
         !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && appState.busyLabel == nil
+    }
+}
+
+// MARK: - Apple-Style Full-Bleed Snapping Dish Carousel
+
+private struct DishPicksCarouselView: View {
+    let scan: ScanPayload
+    let userAllergies: [String]
+    let onSelect: (DishPick, Int) -> Void
+
+    @State private var activeRank: Int? = 0
+
+    private let cardWidth: CGFloat = 276
+    private let cardRadius: CGFloat = 22
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(Array(scan.result.topPicks.enumerated()), id: \.offset) { rank, pick in
+                        if pick.index >= 0 && pick.index < scan.result.dishes.count {
+                            let dish = scan.result.dishes[pick.index]
+                            let hit = dish.matchingAllergens(for: userAllergies)
+                            dishCard(dish: dish, pick: pick, rank: rank, hit: hit)
+                                .id(rank)
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    content
+                                        .scaleEffect(phase.isIdentity ? 1.0 : 0.96)
+                                        .opacity(phase.isIdentity ? 1.0 : 0.90)
+                                }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.vertical, 8)
+            }
+            .contentMargins(.horizontal, 18, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollBounceBehavior(.always)
+            .scrollPosition(id: $activeRank)
+            .scrollClipDisabled()
+            .onChange(of: activeRank) { _, newValue in
+                if newValue != nil {
+                    Haptics.selection()
+                }
+            }
+
+            if scan.result.topPicks.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(0..<scan.result.topPicks.count, id: \.self) { idx in
+                        let isCurrent = (activeRank ?? 0) == idx
+                        Capsule()
+                            .fill(isCurrent ? Theme.green : Theme.greenBorder)
+                            .frame(width: isCurrent ? 18 : 6, height: 6)
+                            .animation(.spring(response: 0.28, dampingFraction: 0.78), value: activeRank)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func dishCard(dish: Dish, pick: DishPick, rank: Int, hit: [String]) -> some View {
+        Button {
+            onSelect(pick, rank)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    DishPhotoView(dish: dish, imageURLString: pick.image, height: 158)
+                        .frame(width: cardWidth, height: 158)
+                        .clipped()
+
+                    Text("#\(rank + 1) Pick")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.green.opacity(0.92), in: Capsule())
+                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                        .padding(12)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if !pick.reason.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Theme.green)
+                            Text(pick.reason)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.greenDark)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(dish.englishName)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if !dish.price.isEmpty {
+                            Text(dish.price)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        Text(dish.originalName)
+                            .lineLimit(1)
+                        Text("·")
+                        PeppersView(level: dish.spice)
+                        if let kcal = dish.kcal {
+                            Text("· ~\(kcal) kcal")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+
+                    if !hit.isEmpty {
+                        Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.red)
+                    }
+
+                    HStack(spacing: 4) {
+                        Text("View details")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.green)
+                    .padding(.top, 2)
+                }
+                .padding(14)
+            }
+            .frame(width: cardWidth, alignment: .leading)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                    .stroke(Theme.greenBorder.opacity(0.85), lineWidth: 1)
+            )
+            .shadow(color: Theme.greenDark.opacity(0.11), radius: 14, y: 6)
+        }
+        .buttonStyle(BouncyButtonStyle(scale: 0.97))
     }
 }

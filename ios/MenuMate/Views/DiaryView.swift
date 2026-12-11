@@ -6,7 +6,7 @@ struct DiaryView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("🍽️ Dishes you ordered") {
+                Section {
                     if appState.orders.isEmpty {
                         HStack(spacing: 12) {
                             MascotView(character: appState.selectedMascot, mood: .happy, size: 46, animated: true)
@@ -36,9 +36,11 @@ struct DiaryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 4)
                     }
+                } header: {
+                    Label("Dishes You Ordered", systemImage: "fork.knife")
                 }
 
-                Section("📸 Menus you scanned") {
+                Section {
                     if appState.scans.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("No menus scanned yet.")
@@ -79,6 +81,8 @@ struct DiaryView: View {
                             }
                         }
                     }
+                } header: {
+                    Label("Menus You Scanned", systemImage: "doc.viewfinder")
                 }
             }
             .scrollContentBackground(.hidden)

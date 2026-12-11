@@ -16,7 +16,7 @@ struct TasteProfileView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("🐾 Your Food Buddy") {
+                Section {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 14) {
                             MascotView(
@@ -79,9 +79,11 @@ struct TasteProfileView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                } header: {
+                    Label("Your Food Buddy", systemImage: "sparkles")
                 }
 
-                Section("🌶️ Spice tolerance") {
+                Section {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         ForEach(TasteOptions.spiceLevels, id: \.value) { item in
                             let selected = spice == item.value
@@ -113,13 +115,17 @@ struct TasteProfileView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                } header: {
+                    Label("Spice Tolerance", systemImage: "flame")
                 }
 
-                Section("🥜 Allergies") {
+                Section {
                     chipGroup(options: TasteOptions.allergies, selection: $allergies)
+                } header: {
+                    Label("Allergies", systemImage: "exclamationmark.shield")
                 }
 
-                Section("🥗 Diet") {
+                Section {
                     FlowLayout(spacing: 8) {
                         ForEach(TasteOptions.diets, id: \.self) { option in
                             let selected = diet.caseInsensitiveCompare(option) == .orderedSame
