@@ -40,3 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 supabase/.temp/
+
+# iOS / Xcode
+ios/build/
+ios/**/*.xcuserdatad/
+ios/**/*.xcscmblueprint
+

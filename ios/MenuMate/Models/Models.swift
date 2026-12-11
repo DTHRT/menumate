@@ -1,0 +1,437 @@
+import Foundation
+
+// MARK: - Auth Models
+
+struct SupabaseUser: Codable, Equatable {
+    let id: String
+    let email: String?
+    let isAnonymous: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case email
+        case isAnonymous = "is_anonymous"
+    }
+
+    var isGuest: Bool {
+        isAnonymous == true || (email == nil || email?.isEmpty == true)
+    }
+}
+
+struct SupabaseSession: Codable, Equatable {
+    let accessToken: String
+    let refreshToken: String
+    let expiresAt: TimeInterval?
+    let user: SupabaseUser
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case expiresAt = "expires_at"
+        case user
+    }
+
+    var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return Date().timeIntervalSince1970 >= (expiresAt - 60)
+    }
+}
+
+// MARK: - Domain Models
+
+struct Profile: Codable, Equatable {
+    var id: String
+    var spice: Int
+    var allergies: [String]
+    var diet: String
+    var favorites: [String]
+    var dislikes: [String]
+    var notes: String?
+
+    init(
+        id: String,
+        spice: Int = 1,
+        allergies: [String] = [],
+        diet: String = "none",
+        favorites: [String] = [],
+        dislikes: [String] = [],
+        notes: String? = ""
+    ) {
+        self.id = id
+        self.spice = spice
+        self.allergies = allergies
+        self.diet = diet
+        self.favorites = favorites
+        self.dislikes = dislikes
+        self.notes = notes
+    }
+}
+
+struct Dish: Codable, Equatable, Hashable {
+    let originalName: String
+    let englishName: String
+    let description: String
+    let spice: Int
+    let price: String
+    let allergens: [String]?
+    let kcal: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case originalName = "original_name"
+        case englishName = "english_name"
+        case description
+        case spice
+        case price
+        case allergens
+        case kcal
+    }
+
+    init(
+        originalName: String,
+        englishName: String,
+        description: String,
+        spice: Int = 0,
+        price: String = "",
+        allergens: [String]? = nil,
+        kcal: Int? = nil
+    ) {
+        self.originalName = originalName
+        self.englishName = englishName
+        self.description = description
+        self.spice = spice
+        self.price = price
+        self.allergens = allergens
+        self.kcal = kcal
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        originalName = (try? c.decode(String.self, forKey: .originalName)) ?? ""
+        englishName = (try? c.decode(String.self, forKey: .englishName)) ?? ""
+        description = (try? c.decode(String.self, forKey: .description)) ?? ""
+        spice = (try? c.decode(Int.self, forKey: .spice)) ?? 0
+        price = (try? c.decode(String.self, forKey: .price)) ?? ""
+        allergens = try? c.decode([String].self, forKey: .allergens)
+        if let k = try? c.decode(Int.self, forKey: .kcal) {
+            kcal = k
+        } else if let kd = try? c.decode(Double.self, forKey: .kcal) {
+            kcal = Int(kd.rounded())
+        } else {
+            kcal = nil
+        }
+    }
+
+    func matchingAllergens(for userAllergies: [String]) -> [String] {
+        guard let allergens else { return [] }
+        let set = Set(userAllergies.map { $0.lowercased() })
+        return allergens.filter { set.contains($0.lowercased()) }
+    }
+}
+
+struct DishPick: Codable, Equatable, Hashable {
+    let index: Int
+    let reason: String
+    let ingredients: [String]?
+    let story: String?
+    let peopleSay: String?
+    let image: String?
+
+    enum CodingKeys: String, CodingKey {
+        case index
+        case reason
+        case ingredients
+        case story
+        case peopleSay = "people_say"
+        case image
+    }
+
+    init(
+        index: Int,
+        reason: String = "",
+        ingredients: [String]? = nil,
+        story: String? = nil,
+        peopleSay: String? = nil,
+        image: String? = nil
+    ) {
+        self.index = index
+        self.reason = reason
+        self.ingredients = ingredients
+        self.story = story
+        self.peopleSay = peopleSay
+        self.image = image
+    }
+}
+
+struct ScanResult: Codable, Equatable, Hashable {
+    let restaurantLanguage: String?
+    let currency: String?
+    let dishes: [Dish]
+    let country: String?
+    let topPicks: [DishPick]
+
+    enum CodingKeys: String, CodingKey {
+        case restaurantLanguage = "restaurant_language"
+        case currency
+        case dishes
+        case country
+        case topPicks = "top_picks"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        restaurantLanguage = try? c.decode(String.self, forKey: .restaurantLanguage)
+        currency = try? c.decode(String.self, forKey: .currency)
+        dishes = (try? c.decode([Dish].self, forKey: .dishes)) ?? []
+        country = try? c.decode(String.self, forKey: .country)
+        topPicks = (try? c.decode([DishPick].self, forKey: .topPicks)) ?? []
+    }
+
+    init(restaurantLanguage: String?, currency: String?, dishes: [Dish], country: String?, topPicks: [DishPick]) {
+        self.restaurantLanguage = restaurantLanguage
+        self.currency = currency
+        self.dishes = dishes
+        self.country = country
+        self.topPicks = topPicks
+    }
+}
+
+struct ScanPayload: Codable, Equatable, Hashable, Identifiable {
+    let id: String
+    let result: ScanResult
+}
+
+struct ScanRecord: Codable, Equatable, Identifiable {
+    let id: String
+    let createdAt: String
+    let result: ScanResult?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case createdAt = "created_at"
+        case result
+    }
+
+    var formattedDate: String {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = iso.date(from: createdAt) ?? ISO8601DateFormatter().date(from: createdAt)
+        guard let date else { return createdAt }
+        let df = DateFormatter()
+        df.dateStyle = .medium
+        df.timeStyle = .short
+        return df.string(from: date)
+    }
+}
+
+struct OrderRecord: Codable, Equatable, Identifiable {
+    let id: String
+    let dishName: String
+    let englishName: String?
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case dishName = "dish_name"
+        case englishName = "english_name"
+        case createdAt = "created_at"
+    }
+}
+
+// MARK: - Chat Models
+
+enum ManduMood: String, Codable, Equatable {
+    case happy
+    case think
+    case warn
+}
+
+enum ChatRole: String, Codable, Equatable {
+    case assistant
+    case user
+}
+
+struct ChatMessage: Codable, Equatable, Identifiable {
+    let id: String
+    let role: ChatRole
+    var text: String?
+    var imageJPEG: Data?
+    var scan: ScanPayload?
+    var quickReplies: [String]?
+    var mood: ManduMood?
+    var serveDish: Dish?
+    var serveLang: String?
+
+    init(
+        id: String = UUID().uuidString,
+        role: ChatRole,
+        text: String? = nil,
+        imageJPEG: Data? = nil,
+        scan: ScanPayload? = nil,
+        quickReplies: [String]? = nil,
+        mood: ManduMood? = nil,
+        serveDish: Dish? = nil,
+        serveLang: String? = nil
+    ) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.imageJPEG = imageJPEG
+        self.scan = scan
+        self.quickReplies = quickReplies
+        self.mood = mood
+        self.serveDish = serveDish
+        self.serveLang = serveLang
+    }
+}
+
+struct ChatContext: Codable, Equatable {
+    var dish: Dish?
+    var country: String?
+    var language: String?
+    var scanId: String?
+    var shown: [Int]?
+}
+
+struct ChatFunctionResponse: Codable {
+    let reply: String
+    let quickReplies: [String]
+    let profileSaved: Bool
+    let repick: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case reply
+        case quickReplies = "quick_replies"
+        case profileSaved = "profile_saved"
+        case repick
+        case error
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reply = (try? c.decode(String.self, forKey: .reply)) ?? ""
+        quickReplies = (try? c.decode([String].self, forKey: .quickReplies)) ?? []
+        profileSaved = (try? c.decode(Bool.self, forKey: .profileSaved)) ?? false
+        repick = try? c.decode(String.self, forKey: .repick)
+        error = try? c.decode(String.self, forKey: .error)
+    }
+}
+
+struct RecommendFunctionResponse: Codable {
+    let scanId: String?
+    let result: ScanResult?
+    let intro: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case scanId = "scan_id"
+        case result
+        case intro
+        case error
+    }
+}
+
+// MARK: - Sheet Selections
+
+struct DishSheetSelection: Identifiable {
+    let id = UUID()
+    let scan: ScanPayload
+    let pick: DishPick
+    let rank: Int
+
+    var dish: Dish? {
+        guard pick.index >= 0 && pick.index < scan.result.dishes.count else { return nil }
+        return scan.result.dishes[pick.index]
+    }
+}
+
+struct ShowServerSelection: Identifiable {
+    let id = UUID()
+    let dish: Dish
+    let language: String?
+}
+
+// MARK: - Static Constants
+
+enum TasteOptions {
+    static let allergies = [
+        "Peanuts", "Tree nuts", "Shellfish", "Fish", "Dairy", "Eggs", "Gluten", "Soy", "Sesame"
+    ]
+
+    static let diets = [
+        "None", "Vegetarian", "Vegan", "Pescatarian", "Halal", "No pork", "No beef"
+    ]
+
+    static let favorites = [
+        "Noodles", "Rice dishes", "Soups & stews", "Grilled meat", "Seafood",
+        "Fried food", "Veggies", "Street food", "Sweet"
+    ]
+
+    static let dislikes = [
+        "Organ meat", "Raw fish", "Mushrooms", "Cilantro", "Seaweed",
+        "Very sour", "Fermented", "Bitter greens", "Bones"
+    ]
+
+    static let spiceLevels: [(value: Int, label: String, icon: String)] = [
+        (0, "No spice", "🥛"),
+        (1, "Mild", "🌶️"),
+        (2, "Medium", "🌶️🌶️"),
+        (3, "Bring the fire", "🌶️🌶️🌶️")
+    ]
+
+    static func spiceLabel(_ level: Int) -> String {
+        switch max(0, min(3, level)) {
+        case 0: return "No spice"
+        case 1: return "Mild"
+        case 2: return "Medium"
+        default: return "Extra hot"
+        }
+    }
+
+    static let pleasePhrase: [String: String] = [
+        "Korean": "이거 주세요",
+        "Japanese": "これをください",
+        "Chinese": "我要这个",
+        "Thai": "ขออันนี้",
+        "Vietnamese": "Cho tôi món này",
+        "Spanish": "Quiero esto, por favor",
+        "French": "Je voudrais ceci, s'il vous plaît",
+        "Italian": "Vorrei questo, per favore",
+        "German": "Das hätte ich gern"
+    ]
+
+    static let koreanAllergies: [String: String] = [
+        "Peanuts": "땅콩",
+        "Tree nuts": "견과류",
+        "Shellfish": "갑각류·조개류",
+        "Fish": "생선",
+        "Dairy": "유제품",
+        "Eggs": "계란",
+        "Gluten": "밀(글루텐)",
+        "Soy": "대두(콩)",
+        "Sesame": "참깨"
+    ]
+
+    static let onboardingQuestions: [(text: String, quick: [String])] = [
+        (
+            "Hi, I'm **Mandu** 🥟, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
+            ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
+        ),
+        (
+            "Got it. **Any allergies or diet rules?** (e.g. peanuts, shellfish, vegetarian, halal, no pork)",
+            ["No allergies", "Shellfish allergy", "Vegetarian"]
+        ),
+        (
+            "Last one: **how do you handle spice?** 🌶️",
+            ["No spice please", "Mild", "Medium", "Bring it on 🔥"]
+        )
+    ]
+
+    static let scanStatuses = [
+        "Reading the menu…",
+        "Translating every dish…",
+        "Checking your allergies…",
+        "Matching your taste…",
+        "Finding dish photos…"
+    ]
+}
