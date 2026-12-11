@@ -17,73 +17,78 @@ struct AuthSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    VStack(spacing: 8) {
-                        ManduView(mood: .happy, size: 80)
-                        Text("MenuMate")
-                            .font(.title.weight(.heavy))
-                            .foregroundStyle(Theme.orange)
-                        Text("Keep your taste profile & food diary synced.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 12)
+            ZStack {
+                AmbientGreenBackdrop()
 
-                    Picker("Mode", selection: $mode) {
-                        ForEach(Mode.allCases, id: \.self) { m in
-                            Text(m.rawValue).tag(m)
+                ScrollView {
+                    VStack(spacing: 24) {
+                        VStack(spacing: 8) {
+                            FrogMascotView(mood: .celebrate, size: 88, animated: true)
+                            Text("MenuMate")
+                                .font(.title.weight(.heavy))
+                                .foregroundStyle(Theme.greenDark)
+                            Text("Keep your taste profile & food diary synced with Pip.")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
                         }
-                    }
-                    .pickerStyle(.segmented)
+                        .padding(.top, 12)
 
-                    VStack(spacing: 12) {
-                        TextField("Email", text: $email)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .padding(14)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                        SecureField("Password (6+ characters)", text: $password)
-                            .textContentType(mode == .signup ? .newPassword : .password)
-                            .padding(14)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if isBusy {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text(mode.rawValue)
-                                    .font(.headline)
+                        Picker("Mode", selection: $mode) {
+                            ForEach(Mode.allCases, id: \.self) { m in
+                                Text(m.rawValue).tag(m)
                             }
-                            Spacer()
                         }
-                        .padding(.vertical, 14)
-                        .background(Theme.orange, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(.white)
-                    }
-                    .disabled(isBusy || email.isEmpty || password.count < 6)
+                        .pickerStyle(.segmented)
 
-                    Text("Secured by Supabase Auth · your taste profile is private (RLS)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                        VStack(spacing: 12) {
+                            TextField("Email", text: $email)
+                                .textContentType(.emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(14)
+                                .mmGlassCard(cornerRadius: 16)
+
+                            SecureField("Password (6+ characters)", text: $password)
+                                .textContentType(mode == .signup ? .newPassword : .password)
+                                .padding(14)
+                                .mmGlassCard(cornerRadius: 16)
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        Button {
+                            Haptics.medium()
+                            Task { await submit() }
+                        } label: {
+                            HStack {
+                                Spacer()
+                                if isBusy {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text(mode.rawValue)
+                                        .font(.headline.weight(.bold))
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 8)
+                        }
+                        .mmProminentGlassButton()
+                        .disabled(isBusy || email.isEmpty || password.count < 6)
+
+                        Text("Secured by Supabase Auth · your taste profile is private (RLS)")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
                 }
-                .padding(24)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -105,7 +110,9 @@ struct AuthSheet: View {
             case .signin:
                 try await appState.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
             }
+            Haptics.success()
         } catch {
+            Haptics.warning()
             errorMessage = error.localizedDescription
         }
     }

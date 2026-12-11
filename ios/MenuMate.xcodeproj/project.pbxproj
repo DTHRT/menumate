@@ -11,17 +11,18 @@
 		25C5972498DC2B2D070F51DB /* sample-menu.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D0C58B5E6BE59B50FDE8D1E7 /* sample-menu.jpg */; };
 		266070C0F742386B584F19FA /* DishDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 725BF59E913A579E01348849 /* DishDetailSheet.swift */; };
 		2A50105051B504F4D129F3E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 268F9805BF5C80F6AA0FF06D /* Assets.xcassets */; };
+		3086ABDD00033ADACC2D0179 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA0FB6CF58DB33DDA81A6E7 /* LiquidGlass.swift */; };
 		38145BA19522B5A2DB469455 /* MenuMateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 545248518058A0B50D988FA8 /* MenuMateApp.swift */; };
 		4C3E0174BE555964C45D79FC /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01E1D88E4A4121996A78393A /* Components.swift */; };
 		4D22F9E20868A3C03ACD4D46 /* DishImageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D239F95BBE47C8D79A710D2A /* DishImageService.swift */; };
 		79BD4D181E8FDD5F13809BA9 /* AuthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB910121340E184635C760A /* AuthSheet.swift */; };
 		80EB36DB21BC7A59CB6E4545 /* ImageUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5038B1F31EAC86EF87F0AF /* ImageUtils.swift */; };
 		88F2341B8F161F69CF959CAE /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0090281434CC09F2F02008D3 /* Models.swift */; };
+		8A3A2ABEE079CE11018A6953 /* FrogMascotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504A06634D3D265C2EA29BCA /* FrogMascotView.swift */; };
 		9AA18BFA81B851B8AE68AC5C /* TasteProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542AD13E3F362D43160A9383 /* TasteProfileView.swift */; };
 		9AB2B1884340DFE268D55D72 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A19394B3D05DAF868D696E /* ChatView.swift */; };
 		A4F5917F9FAEEC8ACFD67F6A /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 510A102BD8668D43C4854FAF /* AppState.swift */; };
 		BBB906053385158733E6695A /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 987D37ABA0368B67ADFBBDDA /* CameraPicker.swift */; };
-		F75DAB7081E35902D8816F57 /* ManduView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B978F3FBC90D3B28B019F5C7 /* ManduView.swift */; };
 		FC8069E4ADB41C4442D4AE7B /* ShowServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF64DA8A28349A23B78115D /* ShowServerView.swift */; };
 		FD3B2624EECA7B45DC3E4072 /* SupabaseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A96F8FE298B42301C75F7E /* SupabaseClient.swift */; };
 /* End PBXBuildFile section */
@@ -34,14 +35,15 @@
 		1A5038B1F31EAC86EF87F0AF /* ImageUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageUtils.swift; sourceTree = "<group>"; };
 		22A96F8FE298B42301C75F7E /* SupabaseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseClient.swift; sourceTree = "<group>"; };
 		268F9805BF5C80F6AA0FF06D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		504A06634D3D265C2EA29BCA /* FrogMascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrogMascotView.swift; sourceTree = "<group>"; };
 		510A102BD8668D43C4854FAF /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		542AD13E3F362D43160A9383 /* TasteProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasteProfileView.swift; sourceTree = "<group>"; };
 		545248518058A0B50D988FA8 /* MenuMateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuMateApp.swift; sourceTree = "<group>"; };
+		5FA0FB6CF58DB33DDA81A6E7 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
 		6EB910121340E184635C760A /* AuthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthSheet.swift; sourceTree = "<group>"; };
 		725BF59E913A579E01348849 /* DishDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DishDetailSheet.swift; sourceTree = "<group>"; };
 		7BF64DA8A28349A23B78115D /* ShowServerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowServerView.swift; sourceTree = "<group>"; };
 		987D37ABA0368B67ADFBBDDA /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
-		B978F3FBC90D3B28B019F5C7 /* ManduView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManduView.swift; sourceTree = "<group>"; };
 		BCCC394C60A357D774AAA622 /* DiaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryView.swift; sourceTree = "<group>"; };
 		D0C58B5E6BE59B50FDE8D1E7 /* sample-menu.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "sample-menu.jpg"; sourceTree = "<group>"; };
 		D239F95BBE47C8D79A710D2A /* DishImageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DishImageService.swift; sourceTree = "<group>"; };
@@ -86,7 +88,8 @@
 				01E1D88E4A4121996A78393A /* Components.swift */,
 				BCCC394C60A357D774AAA622 /* DiaryView.swift */,
 				725BF59E913A579E01348849 /* DishDetailSheet.swift */,
-				B978F3FBC90D3B28B019F5C7 /* ManduView.swift */,
+				504A06634D3D265C2EA29BCA /* FrogMascotView.swift */,
+				5FA0FB6CF58DB33DDA81A6E7 /* LiquidGlass.swift */,
 				7BF64DA8A28349A23B78115D /* ShowServerView.swift */,
 				542AD13E3F362D43160A9383 /* TasteProfileView.swift */,
 			);
@@ -215,8 +218,9 @@
 				092A76F3BFE3E4D3C8B320D8 /* DiaryView.swift in Sources */,
 				266070C0F742386B584F19FA /* DishDetailSheet.swift in Sources */,
 				4D22F9E20868A3C03ACD4D46 /* DishImageService.swift in Sources */,
+				8A3A2ABEE079CE11018A6953 /* FrogMascotView.swift in Sources */,
 				80EB36DB21BC7A59CB6E4545 /* ImageUtils.swift in Sources */,
-				F75DAB7081E35902D8816F57 /* ManduView.swift in Sources */,
+				3086ABDD00033ADACC2D0179 /* LiquidGlass.swift in Sources */,
 				38145BA19522B5A2DB469455 /* MenuMateApp.swift in Sources */,
 				88F2341B8F161F69CF959CAE /* Models.swift in Sources */,
 				FC8069E4ADB41C4442D4AE7B /* ShowServerView.swift in Sources */,
