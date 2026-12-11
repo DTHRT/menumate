@@ -14,28 +14,29 @@ struct DishDetailSheet: View {
         if let dish = selection.dish {
             let hit = dish.matchingAllergens(for: allergies)
             let dietWarn = dish.dietViolation(for: diet)
-            NavigationStack {
-                ZStack {
-                    AmbientGreenBackdrop()
+            ZStack {
+                AmbientGreenBackdrop()
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            ZStack(alignment: .topLeading) {
-                                DishPhotoView(
-                                    dish: dish,
-                                    imageURLString: selection.pick.image,
-                                    height: 248
-                                )
-                                if selection.rank >= 0 {
-                                    Text("#\(selection.rank + 1) pick for you")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .mmGlassCapsule(tint: Theme.green.opacity(0.85))
-                                        .padding(14)
-                                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ZStack(alignment: .topLeading) {
+                            DishPhotoView(
+                                dish: dish,
+                                imageURLString: selection.pick.image,
+                                height: 260
+                            )
+                            if selection.rank >= 0 {
+                                Text("#\(selection.rank + 1) Pick")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.green.opacity(0.92), in: Capsule())
+                                    .shadow(color: .black.opacity(0.20), radius: 6, y: 2)
+                                    .padding(.top, 22)
+                                    .padding(.leading, 16)
                             }
+                        }
 
                             VStack(alignment: .leading, spacing: 16) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -171,22 +172,11 @@ struct DishDetailSheet: View {
                             .mmProminentGlassButton()
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.body.weight(.semibold))
-                        }
-                        .accessibilityLabel("Close")
-                    }
-                }
-                .navigationBarTitleDisplayMode(.inline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
+            .ignoresSafeArea(edges: .top)
+            .presentationDragIndicator(.visible)
         }
     }
 }
