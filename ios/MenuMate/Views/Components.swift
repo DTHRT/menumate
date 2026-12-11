@@ -29,13 +29,18 @@ struct PeppersView: View {
     var body: some View {
         let clamped = max(0, min(3, level))
         if clamped == 0 {
-            Text("not spicy")
-                .font(.caption2)
+            Text("Mild")
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
         } else {
-            Text(String(repeating: "🌶️", count: clamped))
-                .font(.caption2)
-                .accessibilityLabel("Spice \(clamped) of 3")
+            HStack(spacing: 1.5) {
+                ForEach(0..<clamped, id: \.self) { _ in
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(clamped >= 3 ? Color.red : Color.orange)
+                }
+            }
+            .accessibilityLabel("Spice \(clamped) of 3")
         }
     }
 }
@@ -52,58 +57,60 @@ struct DishPhotoView: View {
     @State private var resolvedURL: URL?
 
     var body: some View {
-        Group {
-            if let url = resolvedURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    case .failure:
-                        placeholder
-                    case .empty:
-                        ZStack {
+        Color.clear
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let url = resolvedURL {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        case .failure:
                             placeholder
-                            ProgressView()
-                                .tint(Theme.green)
+                        case .empty:
+                            ZStack {
+                                placeholder
+                                ProgressView()
+                                    .tint(Theme.green)
+                            }
+                        @unknown default:
+                            placeholder
                         }
-                    @unknown default:
-                        placeholder
                     }
+                } else {
+                    placeholder
                 }
-            } else {
-                placeholder
             }
-        }
-        .frame(height: height)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: "\(imageURLString ?? "")|\(dish.englishName)") {
-            if let imageURLString, let url = URL(string: imageURLString) {
-                resolvedURL = url
-                return
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .task(id: "\(imageURLString ?? "")|\(dish.englishName)") {
+                if let imageURLString, let url = URL(string: imageURLString) {
+                    resolvedURL = url
+                    return
+                }
+                resolvedURL = await DishImageService.shared.imageURL(
+                    english: dish.englishName,
+                    original: dish.originalName
+                )
             }
-            resolvedURL = await DishImageService.shared.imageURL(
-                english: dish.englishName,
-                original: dish.originalName
-            )
-        }
     }
 
     private var placeholder: some View {
         LinearGradient(
             colors: [
-                Color(red: 0.733, green: 0.969, blue: 0.816),
-                Color(red: 0.863, green: 0.988, blue: 0.906)
+                Color(red: 0.78, green: 0.96, blue: 0.85),
+                Color(red: 0.90, green: 0.99, blue: 0.93)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
         .overlay {
-            Text("🍽️")
-                .font(.system(size: smallPlaceholder ? 24 : 48))
+            Image(systemName: "fork.knife")
+                .font(.system(size: smallPlaceholder ? 18 : 34, weight: .medium))
+                .foregroundStyle(Theme.greenDark.opacity(0.45))
         }
     }
 }

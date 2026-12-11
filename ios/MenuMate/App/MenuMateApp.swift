@@ -31,13 +31,13 @@ struct RootTabView: View {
         TabView(selection: $appState.selectedTab) {
             ChatView(appState: appState)
                 .tabItem {
-                    Label(appState.selectedMascot.displayName, systemImage: "bubble.left.and.bubble.right.fill")
+                    Label(appState.selectedMascot.displayName, systemImage: "bubble.left")
                 }
                 .tag(AppTab.chat)
 
             DiaryView(appState: appState)
                 .tabItem {
-                    Label("Diary", systemImage: "book.closed.fill")
+                    Label("Diary", systemImage: "book.pages")
                 }
                 .tag(AppTab.diary)
 
