@@ -7,20 +7,12 @@ struct MascotPickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selected: MascotCharacter = .bao
-    @State private var previewMood: MascotMood = .happy
-
-    private let moodOptions: [(mood: MascotMood, label: String, emoji: String)] = [
-        (.happy, "Happy", "😊"),
-        (.think, "Think", "🤔"),
-        (.warn, "Alert", "⚠️"),
-        (.celebrate, "Yay!", "🎉")
-    ]
 
     var body: some View {
         ZStack {
             AmbientGreenBackdrop()
 
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 if !isFirstLaunch {
                     HStack {
                         Spacer()
@@ -47,78 +39,49 @@ struct MascotPickerView: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 28)
                 }
-                .padding(.top, isFirstLaunch ? 20 : 0)
+                .padding(.top, isFirstLaunch ? 24 : 0)
 
-                // Hero animated sprite preview card
+                Spacer(minLength: 4)
+
+                // Floating frameless transparent character hero — no square box or pose pills
                 VStack(spacing: 14) {
                     MascotView(
                         character: selected,
-                        mood: previewMood,
-                        size: 190,
+                        mood: .happy,
+                        size: 250,
                         animated: true,
-                        shape: .roundedRect(36)
+                        shape: .plain
                     )
-                    .id("\(selected.rawValue)-\(previewMood.rawValue)")
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    .id(selected.rawValue)
+                    .transition(.scale(scale: 0.88).combined(with: .opacity))
 
-                    VStack(spacing: 4) {
-                        HStack(spacing: 6) {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Text(selected.displayName)
-                                .font(.title.weight(.heavy))
+                                .font(.largeTitle.weight(.heavy))
                                 .foregroundStyle(Theme.textPrimary)
                             Text(selected.species)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.greenDark)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(Theme.greenSoft, in: Capsule())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .mmGlassCapsule(tint: Theme.green.opacity(0.14))
                         }
                         Text(selected.tagline)
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 12)
-
-                    // Interactive pose preview selector
-                    GlassGroup(spacing: 6) {
-                        HStack(spacing: 6) {
-                            ForEach(moodOptions, id: \.mood) { item in
-                                let active = previewMood == item.mood
-                                Button {
-                                    Haptics.selection()
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.72)) {
-                                        previewMood = item.mood
-                                    }
-                                } label: {
-                                    Text("\(item.emoji) \(item.label)")
-                                        .font(.caption.weight(.semibold))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .foregroundStyle(active ? .white : Theme.greenDark)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .mmGlassCapsule(
-                                            tint: active ? Theme.green : Theme.green.opacity(0.12),
-                                            interactive: true
-                                        )
-                                }
-                                .buttonStyle(BouncyButtonStyle(scale: 0.94))
-                            }
-                        }
+                            .padding(.horizontal, 32)
                     }
                 }
-                .padding(.vertical, 18)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity)
-                .mmGlassCard(cornerRadius: 28, tint: Theme.green.opacity(0.08))
-                .padding(.horizontal, 20)
 
-                // All 5 characters selector strip
-                VStack(alignment: .leading, spacing: 8) {
+                Spacer(minLength: 8)
+
+                // All 5 companions selector strip
+                VStack(alignment: .leading, spacing: 10) {
                     Text("ALL 5 COMPANIONS")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Theme.textSecondary)
@@ -129,30 +92,34 @@ struct MascotPickerView: View {
                             let isSelected = selected == char
                             Button {
                                 Haptics.selection()
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.72)) {
                                     selected = char
-                                    previewMood = .happy
                                 }
                             } label: {
-                                VStack(spacing: 5) {
-                                    Image(char.assetName(for: .happy))
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 58, height: 58)
-                                        .clipShape(Circle())
-                                        .overlay(
-                                            Circle()
-                                                .stroke(
-                                                    isSelected ? Theme.green : Theme.greenBorder.opacity(0.6),
-                                                    lineWidth: isSelected ? 3.5 : 1.5
-                                                )
-                                        )
-                                        .scaleEffect(isSelected ? 1.08 : 0.96)
-                                        .shadow(
-                                            color: isSelected ? Theme.green.opacity(0.32) : .clear,
-                                            radius: 8,
-                                            y: 3
-                                        )
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(isSelected ? Theme.greenSoft : .white.opacity(0.75))
+                                        Image(char.assetName(for: .happy))
+                                            .resizable()
+                                            .scaledToFit()
+                                            .padding(4)
+                                    }
+                                    .frame(width: 60, height: 60)
+                                    .clipShape(Circle())
+                                    .overlay(
+                                        Circle()
+                                            .stroke(
+                                                isSelected ? Theme.green : Theme.greenBorder.opacity(0.6),
+                                                lineWidth: isSelected ? 3.5 : 1.5
+                                            )
+                                    )
+                                    .scaleEffect(isSelected ? 1.08 : 0.95)
+                                    .shadow(
+                                        color: isSelected ? Theme.green.opacity(0.28) : .clear,
+                                        radius: 8,
+                                        y: 3
+                                    )
                                     Text(char.displayName)
                                         .font(.caption.weight(isSelected ? .bold : .medium))
                                         .foregroundStyle(isSelected ? Theme.greenDark : Theme.textSecondary)
@@ -165,8 +132,6 @@ struct MascotPickerView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-
-                Spacer(minLength: 4)
 
                 // Primary Liquid Glass CTA
                 Button {
@@ -185,6 +150,7 @@ struct MascotPickerView: View {
                 }
                 .mmProminentGlassButton()
                 .padding(.horizontal, 20)
+                .padding(.top, 6)
                 .padding(.bottom, 20)
             }
         }

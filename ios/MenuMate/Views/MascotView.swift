@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum MascotShape {
+    case plain
     case circle
     case roundedRect(CGFloat)
 }
@@ -20,31 +21,46 @@ struct MascotView: View {
     var body: some View {
         let image = Image(character.assetName(for: mood))
             .resizable()
-            .scaledToFill()
+            .scaledToFit()
             .frame(width: size, height: size)
 
         Group {
             switch shape {
+            case .plain:
+                image
+                    .shadow(color: Theme.greenDark.opacity(0.14), radius: 14, y: 8)
             case .circle:
-                image
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .stroke(Theme.greenBorder, lineWidth: max(1.5, size * 0.035))
-                    )
-                    .shadow(color: Theme.greenDark.opacity(0.12), radius: size * 0.1, y: 2)
+                ZStack {
+                    Circle()
+                        .fill(Theme.greenSoft)
+                    image
+                        .padding(size * 0.04)
+                }
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(Theme.greenBorder, lineWidth: max(1.5, size * 0.035))
+                )
+                .shadow(color: Theme.greenDark.opacity(0.10), radius: size * 0.08, y: 2)
             case .roundedRect(let radius):
-                image
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .stroke(Theme.greenBorder, lineWidth: 2)
-                    )
-                    .shadow(color: Theme.greenDark.opacity(0.16), radius: 12, y: 5)
+                ZStack {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(Theme.greenSoft)
+                    image
+                        .padding(size * 0.05)
+                }
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .stroke(Theme.greenBorder, lineWidth: 2)
+                )
+                .shadow(color: Theme.greenDark.opacity(0.14), radius: 12, y: 5)
             }
         }
         .scaleEffect(bounceScale * (animated && isBreathing ? 1.03 : 1.0))
-        .offset(y: animated && isBreathing ? -1.5 : 0.5)
+        .offset(y: animated && isBreathing ? -2.0 : 0.5)
         .onAppear {
             guard animated else { return }
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
@@ -63,7 +79,7 @@ struct MascotView: View {
     private func triggerBounce() {
         guard animated else { return }
         withAnimation(.spring(response: 0.24, dampingFraction: 0.5)) {
-            bounceScale = 1.10
+            bounceScale = 1.08
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.65)) {
