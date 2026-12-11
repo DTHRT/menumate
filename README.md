@@ -39,3 +39,17 @@ cp .env.example .env.local   # fill in your Supabase URL + anon key
 npm install && npm run dev
 supabase functions deploy recommend && supabase secrets set OPENAI_API_KEY=...
 ```
+
+## iOS app (SwiftUI)
+
+Native SwiftUI iOS client in [`ios/`](ios/) reusing the same Supabase backend (Auth, `profiles` / `scans` / `orders` with RLS, `menus` Storage bucket, and `chat` + `recommend` Edge Functions).
+
+```bash
+open ios/MenuMate.xcodeproj   # select an iOS 17+ Simulator or device and Run (⌘R)
+```
+
+To regenerate the Xcode project after editing `ios/project.yml`:
+
+```bash
+cd ios && xcodegen generate
+```
