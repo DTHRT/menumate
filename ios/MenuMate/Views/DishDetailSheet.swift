@@ -4,6 +4,7 @@ struct DishDetailSheet: View {
     let selection: DishSheetSelection
     let mascot: MascotCharacter
     let allergies: [String]
+    var diet: String? = nil
     let onChoose: () -> Void
     let onServe: (Dish) -> Void
 
@@ -12,6 +13,7 @@ struct DishDetailSheet: View {
     var body: some View {
         if let dish = selection.dish {
             let hit = dish.matchingAllergens(for: allergies)
+            let dietWarn = dish.dietViolation(for: diet)
             NavigationStack {
                 ZStack {
                     AmbientGreenBackdrop()
@@ -74,10 +76,15 @@ struct DishDetailSheet: View {
                                     .mmGlassCard(cornerRadius: 18, tint: Theme.green.opacity(0.16))
                                 }
 
-                                if !hit.isEmpty {
+                                if !hit.isEmpty || dietWarn != nil {
                                     HStack(alignment: .top, spacing: 8) {
-                                        Text("⚠️")
-                                        Text("Contains \(hit.joined(separator: ", ").lowercased()) — ask staff before ordering.")
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .foregroundStyle(.red)
+                                        let parts = [
+                                            hit.isEmpty ? nil : "Contains \(hit.joined(separator: ", ").lowercased())",
+                                            dietWarn
+                                        ].compactMap { $0 }.joined(separator: " · ")
+                                        Text("\(parts) — ask staff before ordering.")
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.red)
                                     }

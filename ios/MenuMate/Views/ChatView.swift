@@ -399,6 +399,7 @@ struct ChatView: View {
                         let rank = scan.result.topPicks.firstIndex { $0.index == idx } ?? -1
                         let pick = rank >= 0 ? scan.result.topPicks[rank] : DishPick(index: idx)
                         let hit = dish.matchingAllergens(for: appState.userAllergies)
+                        let dietWarn = dish.dietViolation(for: appState.profile?.diet)
 
                         Button {
                             Haptics.light()
@@ -448,6 +449,10 @@ struct ChatView: View {
                                         Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.red)
+                                    } else if let dietWarn {
+                                        Label(dietWarn, systemImage: "exclamationmark.triangle.fill")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
                                     } else if !dish.description.isEmpty {
                                         Text(dish.description)
                                             .font(.caption)

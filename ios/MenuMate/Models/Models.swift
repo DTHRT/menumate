@@ -74,6 +74,7 @@ struct Dish: Codable, Equatable, Hashable {
     let spice: Int
     let price: String
     let allergens: [String]?
+    let contains: [String]?
     let kcal: Int?
 
     enum CodingKeys: String, CodingKey {
@@ -83,6 +84,7 @@ struct Dish: Codable, Equatable, Hashable {
         case spice
         case price
         case allergens
+        case contains
         case kcal
     }
 
@@ -93,6 +95,7 @@ struct Dish: Codable, Equatable, Hashable {
         spice: Int = 0,
         price: String = "",
         allergens: [String]? = nil,
+        contains: [String]? = nil,
         kcal: Int? = nil
     ) {
         self.originalName = originalName
@@ -101,6 +104,7 @@ struct Dish: Codable, Equatable, Hashable {
         self.spice = spice
         self.price = price
         self.allergens = allergens
+        self.contains = contains
         self.kcal = kcal
     }
 
@@ -112,6 +116,7 @@ struct Dish: Codable, Equatable, Hashable {
         spice = (try? c.decode(Int.self, forKey: .spice)) ?? 0
         price = (try? c.decode(String.self, forKey: .price)) ?? ""
         allergens = try? c.decode([String].self, forKey: .allergens)
+        contains = try? c.decode([String].self, forKey: .contains)
         if let k = try? c.decode(Int.self, forKey: .kcal) {
             kcal = k
         } else if let kd = try? c.decode(Double.self, forKey: .kcal) {
@@ -122,9 +127,39 @@ struct Dish: Codable, Equatable, Hashable {
     }
 
     func matchingAllergens(for userAllergies: [String]) -> [String] {
-        guard let allergens else { return [] }
-        let set = Set(userAllergies.map { $0.lowercased() })
-        return allergens.filter { set.contains($0.lowercased()) }
+        guard !userAllergies.isEmpty else { return [] }
+        let userSet = Set(userAllergies.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+        return (allergens ?? []).filter { a in
+            let low = a.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            return userSet.contains { ua in low == ua || low.contains(ua) || ua.contains(low) }
+        }
+    }
+
+    func dietViolation(for diet: String?) -> String? {
+        guard let rawDiet = diet?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawDiet.isEmpty, rawDiet != "none" else { return nil }
+        let tags = Set((contains ?? []).map { $0.lowercased() })
+        let allg = Set((allergens ?? []).map { $0.lowercased() })
+        let hasMeat = tags.contains("meat") || tags.contains("pork") || tags.contains("beef") || tags.contains("chicken")
+        let hasSeafood = tags.contains("seafood") || allg.contains("shellfish") || allg.contains("fish")
+        let hasDairyOrEgg = tags.contains("dairy") || tags.contains("egg") || allg.contains("dairy") || allg.contains("eggs")
+
+        if rawDiet.contains("vegan") && (hasMeat || hasSeafood || hasDairyOrEgg) {
+            return "Not vegan"
+        }
+        if (rawDiet.contains("vegetarian") || rawDiet.contains("veggie")) && (hasMeat || hasSeafood) {
+            return "Not vegetarian"
+        }
+        if rawDiet.contains("pescatarian") && hasMeat {
+            return "Not pescatarian"
+        }
+        if (rawDiet.contains("halal") || rawDiet.contains("no pork") || rawDiet.contains("kosher")) && tags.contains("pork") {
+            return "Contains pork"
+        }
+        if rawDiet.contains("no beef") && tags.contains("beef") {
+            return "Contains beef"
+        }
+        return nil
     }
 }
 

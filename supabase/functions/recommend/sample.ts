@@ -56,7 +56,8 @@ export const SAMPLE = {
    "spice": 2,
    "allergens": [
     "Soy",
-    "Shellfish"
+    "Shellfish",
+    "Eggs"
    ],
    "description": "Soft tofu stew with seafood and vegetables",
    "english_name": "Sundubu Jjigae",
@@ -80,7 +81,8 @@ export const SAMPLE = {
    "price": "15,000",
    "spice": 1,
    "allergens": [
-    "Soy"
+    "Soy",
+    "Sesame"
    ],
    "description": "Marinated grilled beef with sweet soy sauce",
    "english_name": "Bulgogi",
@@ -130,7 +132,9 @@ export const SAMPLE = {
    "price": "10,000",
    "spice": 1,
    "allergens": [
-    "Soy"
+    "Soy",
+    "Eggs",
+    "Sesame"
    ],
    "description": "Mixed rice with vegetables and beef",
    "english_name": "Bibimbap",
@@ -156,7 +160,8 @@ export const SAMPLE = {
    "spice": 2,
    "allergens": [
     "Soy",
-    "Gluten"
+    "Gluten",
+    "Eggs"
    ],
    "description": "Cold buckwheat noodles in broth or spicy sauce",
    "english_name": "Naengmyeon (Mul/Bibim)",
@@ -181,7 +186,9 @@ export const SAMPLE = {
    "price": "6,000",
    "spice": 3,
    "allergens": [
-    "Soy"
+    "Soy",
+    "Fish",
+    "Gluten"
    ],
    "description": "Spicy stir-fried rice cakes",
    "english_name": "Tteokbokki",
@@ -206,7 +213,8 @@ export const SAMPLE = {
    "spice": 0,
    "allergens": [
     "Soy",
-    "Eggs"
+    "Eggs",
+    "Sesame"
    ],
    "description": "Rice rolls with vegetables and meat",
    "english_name": "Gimbap",
@@ -305,7 +313,8 @@ export const SAMPLE = {
    "price": "12,000",
    "spice": 1,
    "allergens": [
-    "Soy"
+    "Soy",
+    "Sesame"
    ],
    "description": "Stir-fried glass noodles with vegetables and beef",
    "english_name": "Japchae",
