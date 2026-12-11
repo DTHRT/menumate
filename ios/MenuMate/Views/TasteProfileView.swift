@@ -54,15 +54,20 @@ struct TasteProfileView: View {
                                     }
                                 } label: {
                                     VStack(spacing: 4) {
-                                        Image(char.assetName(for: .happy))
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 44, height: 44)
-                                            .clipShape(Circle())
-                                            .overlay(
-                                                Circle()
-                                                    .stroke(active ? Theme.green : Theme.greenBorder.opacity(0.6), lineWidth: active ? 3 : 1)
-                                            )
+                                        ZStack {
+                                            Circle()
+                                                .fill(active ? Theme.greenSoft : Theme.surface)
+                                            Image(char.assetName(for: .happy))
+                                                .resizable()
+                                                .scaledToFit()
+                                                .padding(3)
+                                        }
+                                        .frame(width: 44, height: 44)
+                                        .clipShape(Circle())
+                                        .overlay(
+                                            Circle()
+                                                .stroke(active ? Theme.green : Theme.greenBorder.opacity(0.6), lineWidth: active ? 3 : 1)
+                                        )
                                         Text(char.displayName)
                                             .font(.caption2.weight(active ? .bold : .medium))
                                             .foregroundStyle(active ? Theme.greenDark : Theme.textSecondary)

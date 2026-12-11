@@ -26,9 +26,9 @@ struct AuthSheet: View {
                             MascotView(
                                 character: appState.selectedMascot,
                                 mood: .celebrate,
-                                size: 96,
+                                size: 112,
                                 animated: true,
-                                shape: .roundedRect(26)
+                                shape: .plain
                             )
                             Text("MenuMate")
                                 .font(.title.weight(.heavy))
