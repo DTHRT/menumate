@@ -312,14 +312,16 @@ struct ChatView: View {
 
                 // Full-bleed edge-to-edge native snapping carousel (never clipped on left!)
                 if !isStreaming, let scan = message.scan {
-                    DishPicksCarouselView(
-                        scan: scan,
-                        userAllergies: appState.userAllergies,
-                        onSelect: { pick, rank in
-                            Haptics.light()
-                            appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
-                        }
-                    )
+                    if !scan.result.topPicks.isEmpty {
+                        DishPicksCarouselView(
+                            scan: scan,
+                            userAllergies: appState.userAllergies,
+                            onSelect: { pick, rank in
+                                Haptics.light()
+                                appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
+                            }
+                        )
+                    }
 
                     fullMenuAccordion(scan: scan)
                         .padding(.horizontal, 16)
