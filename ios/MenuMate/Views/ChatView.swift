@@ -63,6 +63,9 @@ struct ChatView: View {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
                         }
                     }
+                    .onChange(of: appState.streamingText) { _, _ in
+                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -179,6 +182,9 @@ struct ChatView: View {
             }
         } else {
             let mood: MascotMood = message.mood ?? ((message.text?.hasPrefix("⚠️") == true) ? .warn : .happy)
+            let isStreaming = appState.streamingMessageId == message.id
+            let shownText = isStreaming ? appState.streamingText : (message.text ?? "")
+
             HStack(alignment: .top, spacing: 10) {
                 MascotView(
                     character: appState.selectedMascot,
@@ -189,14 +195,14 @@ struct ChatView: View {
                 .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    if let text = message.text, !text.isEmpty {
-                        MarkdownTextView(text: text)
+                    if !shownText.isEmpty || isStreaming {
+                        MarkdownTextView(text: isStreaming ? streamingMarkdown(shownText) : shownText)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                             .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
                     }
 
-                    if let serveDish = message.serveDish {
+                    if !isStreaming, let serveDish = message.serveDish {
                         Button {
                             Haptics.medium()
                             appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
@@ -231,12 +237,13 @@ struct ChatView: View {
                         .buttonStyle(BouncyButtonStyle())
                     }
 
-                    if let scan = message.scan {
+                    if !isStreaming, let scan = message.scan {
                         picksCarousel(scan: scan)
                         fullMenuAccordion(scan: scan)
                     }
 
-                    if message.id == appState.messages.last?.id,
+                    if !isStreaming,
+                       message.id == appState.messages.last?.id,
                        appState.busyLabel == nil,
                        let replies = message.quickReplies, !replies.isEmpty {
                         GlassGroup(spacing: 8) {
@@ -551,6 +558,16 @@ struct ChatView: View {
                 .accessibilityLabel("Send")
             }
         }
+    }
+
+    /// Auto-closes an in-progress `**bold**` span while streaming so raw asterisks never flicker.
+    private func streamingMarkdown(_ partial: String) -> String {
+        let trimmed = partial.hasSuffix("*") && !partial.hasSuffix("**")
+            ? String(partial.dropLast())
+            : partial
+        let boldMarkers = trimmed.components(separatedBy: "**").count - 1
+        let closed = boldMarkers.isMultiple(of: 2) ? trimmed : (trimmed + "**")
+        return closed + " ●"
     }
 
     private var headerMood: MascotMood {

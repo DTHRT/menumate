@@ -471,23 +471,23 @@ enum TasteOptions {
 
     static func firstOnboardingQuestion(for mascot: MascotCharacter) -> (text: String, quick: [String]) {
         (
-            "Hi, I'm **\(mascot.displayName)** \(mascot.emoji), your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
-            ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
+            "Hi, I'm **\(mascot.displayName)** \(mascot.emoji). What foods do you love — or hate?",
+            ["Noodles & grilled meat", "Seafood, no offal", "Anything goes"]
         )
     }
 
     static let onboardingQuestions: [(text: String, quick: [String])] = [
         (
-            "Hi, I'm **Bao** 🐼, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
-            ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
+            "Hi, I'm **Bao** 🐼. What foods do you love — or hate?",
+            ["Noodles & grilled meat", "Seafood, no offal", "Anything goes"]
         ),
         (
-            "Got it! **Any allergies or diet rules?** (e.g. peanuts, shellfish, vegetarian, halal, no pork)",
+            "Any **allergies or diet rules**?",
             ["No allergies", "Shellfish allergy", "Vegetarian"]
         ),
         (
-            "Last one: **how do you handle spice?** 🌶️",
-            ["No spice please", "Mild", "Medium", "Bring it on 🔥"]
+            "How do you handle **spice**? 🌶️",
+            ["No spice", "Mild", "Medium", "Bring the heat 🔥"]
         )
     ]
 
