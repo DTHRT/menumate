@@ -9,8 +9,8 @@ struct DiaryView: View {
                 Section("🍽️ Dishes you ordered") {
                     if appState.orders.isEmpty {
                         HStack(spacing: 12) {
-                            FrogMascotView(mood: .happy, size: 40, animated: true)
-                            Text("Nothing yet. Tap \"I'll order this\" on a dish and Pip will remember your taste.")
+                            MascotView(character: appState.selectedMascot, mood: .happy, size: 46, animated: true)
+                            Text("Nothing yet. Tap \"I'll order this\" on a dish and \(appState.selectedMascot.displayName) will remember your taste.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -105,9 +105,9 @@ struct ScanDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 12) {
-                    FrogMascotView(mood: .celebrate, size: 42, animated: true)
+                    MascotView(character: appState.selectedMascot, mood: .celebrate, size: 48, animated: true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Pip's top \(scan.result.topPicks.count) for you")
+                        Text("\(appState.selectedMascot.displayName)'s top \(scan.result.topPicks.count) for you")
                             .font(.title3.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                         let lang = scan.result.restaurantLanguage.map { " · \($0) menu" } ?? ""

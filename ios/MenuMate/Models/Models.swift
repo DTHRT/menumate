@@ -239,6 +239,62 @@ struct OrderRecord: Codable, Equatable, Identifiable {
 
 // MARK: - Chat Models
 
+// MARK: - Mascots
+
+enum MascotCharacter: String, CaseIterable, Codable, Equatable, Identifiable {
+    case bao
+    case remy
+    case bramble
+    case yuzu
+    case mochi
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .bao: return "Bao"
+        case .remy: return "Remy"
+        case .bramble: return "Bramble"
+        case .yuzu: return "Yuzu"
+        case .mochi: return "Mochi"
+        }
+    }
+
+    var species: String {
+        switch self {
+        case .bao: return "Panda"
+        case .remy: return "Mouse Chef"
+        case .bramble: return "Hedgehog"
+        case .yuzu: return "Red Panda"
+        case .mochi: return "Hamster"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .bao: return "🐼"
+        case .remy: return "🐭"
+        case .bramble: return "🦔"
+        case .yuzu: return "🦊"
+        case .mochi: return "🐹"
+        }
+    }
+
+    var tagline: String {
+        switch self {
+        case .bao: return "Chill chopstick pro who always finds the tastiest local gems."
+        case .remy: return "Tiny gourmet chef with a sharp nose for bold flavors."
+        case .bramble: return "Cozy foodie who keeps your allergies 100% safe."
+        case .yuzu: return "Ramen & comfort-food fanatic with endless energy."
+        case .mochi: return "Sweet snack hunter always ready for the next delicious bite."
+        }
+    }
+
+    func assetName(for mood: MascotMood) -> String {
+        "mascot_\(rawValue)_\(mood.rawValue)"
+    }
+}
+
 enum MascotMood: String, Codable, Equatable {
     case happy
     case think
@@ -413,9 +469,16 @@ enum TasteOptions {
         "Sesame": "참깨"
     ]
 
+    static func firstOnboardingQuestion(for mascot: MascotCharacter) -> (text: String, quick: [String]) {
+        (
+            "Hi, I'm **\(mascot.displayName)** \(mascot.emoji), your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
+            ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
+        )
+    }
+
     static let onboardingQuestions: [(text: String, quick: [String])] = [
         (
-            "Ribbit! Hi, I'm **Pip** 🐸, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
+            "Hi, I'm **Bao** 🐼, your MenuMate food buddy! I'll read any menu for you and pick dishes you'll actually love.\n\nFirst, a few quick questions. **What kinds of food do you love — and anything you can't stand?**",
             ["Love noodles & grilled meat", "Seafood lover, no offal", "I'll eat anything"]
         ),
         (

@@ -74,16 +74,24 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 7) {
-                        FrogMascotView(
-                            mood: appState.busyLabel != nil ? .think : .happy,
-                            size: 32,
-                            animated: true
-                        )
-                        Text("MenuMate")
-                            .font(.headline.weight(.heavy))
-                            .foregroundStyle(Theme.greenDark)
+                    Button {
+                        Haptics.light()
+                        appState.showMascotPicker = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            MascotView(
+                                character: appState.selectedMascot,
+                                mood: headerMood,
+                                size: 34,
+                                animated: true
+                            )
+                            Text("MenuMate")
+                                .font(.headline.weight(.heavy))
+                                .foregroundStyle(Theme.greenDark)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if appState.onboardingStep == 3 {
@@ -172,9 +180,10 @@ struct ChatView: View {
         } else {
             let mood: MascotMood = message.mood ?? ((message.text?.hasPrefix("⚠️") == true) ? .warn : .happy)
             HStack(alignment: .top, spacing: 10) {
-                FrogMascotView(
+                MascotView(
+                    character: appState.selectedMascot,
                     mood: mood,
-                    size: 38,
+                    size: 46,
                     animated: message.id == appState.messages.last?.id
                 )
                 .padding(.top, 2)
@@ -454,7 +463,12 @@ struct ChatView: View {
 
     private func thinkingRow(_ label: String) -> some View {
         HStack(spacing: 10) {
-            FrogMascotView(mood: .think, size: 38, animated: true)
+            MascotView(
+                character: appState.selectedMascot,
+                mood: .think,
+                size: 52,
+                animated: true
+            )
             HStack(spacing: 8) {
                 ProgressView()
                     .tint(Theme.green)
@@ -506,7 +520,7 @@ struct ChatView: View {
                 .accessibilityLabel("Scan or attach menu photo")
 
                 TextField(
-                    appState.onboardingStep == 3 ? "Ask Pip or snap a menu…" : "Type your answer…",
+                    appState.onboardingStep == 3 ? "Ask \(appState.selectedMascot.displayName) or snap a menu…" : "Type your answer…",
                     text: $inputText,
                     axis: .vertical
                 )
@@ -537,6 +551,14 @@ struct ChatView: View {
                 .accessibilityLabel("Send")
             }
         }
+    }
+
+    private var headerMood: MascotMood {
+        if appState.busyLabel != nil { return .think }
+        if let lastMood = appState.messages.last(where: { $0.role == .assistant })?.mood {
+            return lastMood
+        }
+        return .happy
     }
 
     private var canSend: Bool {

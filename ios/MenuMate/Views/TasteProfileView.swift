@@ -16,16 +16,61 @@ struct TasteProfileView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack(spacing: 14) {
-                        FrogMascotView(mood: savedToast ? .celebrate : .happy, size: 54, animated: true)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Pip's Taste Memory")
-                                .font(.headline.weight(.bold))
-                                .foregroundStyle(Theme.greenDark)
-                            Text("Tell Pip what you love & avoid so every menu scan hits the spot.")
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
+                Section("🐾 Your Food Buddy") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 14) {
+                            MascotView(
+                                character: appState.selectedMascot,
+                                mood: savedToast ? .celebrate : .happy,
+                                size: 60,
+                                animated: true
+                            )
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(appState.selectedMascot.displayName) · \(appState.selectedMascot.species)")
+                                    .font(.headline.weight(.bold))
+                                    .foregroundStyle(Theme.greenDark)
+                                Text(appState.selectedMascot.tagline)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 4)
+                            Button("Switch") {
+                                Haptics.light()
+                                appState.showMascotPicker = true
+                            }
+                            .font(.caption.weight(.bold))
+                            .controlSize(.small)
+                            .mmProminentGlassButton()
+                        }
+
+                        HStack(spacing: 8) {
+                            ForEach(MascotCharacter.allCases) { char in
+                                let active = appState.selectedMascot == char
+                                Button {
+                                    Haptics.selection()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.72)) {
+                                        appState.selectMascot(char)
+                                    }
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Image(char.assetName(for: .happy))
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 44, height: 44)
+                                            .clipShape(Circle())
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(active ? Theme.green : Theme.greenBorder.opacity(0.6), lineWidth: active ? 3 : 1)
+                                            )
+                                        Text(char.displayName)
+                                            .font(.caption2.weight(active ? .bold : .medium))
+                                            .foregroundStyle(active ? Theme.greenDark : Theme.textSecondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                            }
                         }
                     }
                     .padding(.vertical, 4)

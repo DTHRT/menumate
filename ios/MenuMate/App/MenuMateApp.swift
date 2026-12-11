@@ -6,11 +6,20 @@ struct MenuMateApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootTabView(appState: appState)
-                .tint(Theme.green)
-                .task {
-                    await appState.bootstrapIfNeeded()
+            Group {
+                if appState.hasChosenMascot {
+                    RootTabView(appState: appState)
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                } else {
+                    MascotPickerView(appState: appState, isFirstLaunch: true)
+                        .transition(.opacity)
                 }
+            }
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: appState.hasChosenMascot)
+            .tint(Theme.green)
+            .task {
+                await appState.bootstrapIfNeeded()
+            }
         }
     }
 }
@@ -22,7 +31,7 @@ struct RootTabView: View {
         TabView(selection: $appState.selectedTab) {
             ChatView(appState: appState)
                 .tabItem {
-                    Label("Pip", systemImage: "bubble.left.and.bubble.right.fill")
+                    Label(appState.selectedMascot.displayName, systemImage: "bubble.left.and.bubble.right.fill")
                 }
                 .tag(AppTab.chat)
 
@@ -41,6 +50,7 @@ struct RootTabView: View {
         .sheet(item: $appState.dishSheet) { selection in
             DishDetailSheet(
                 selection: selection,
+                mascot: appState.selectedMascot,
                 allergies: appState.userAllergies,
                 onChoose: {
                     Task { await appState.chooseDish(from: selection) }
@@ -66,6 +76,10 @@ struct RootTabView: View {
         .sheet(isPresented: $appState.showAuthSheet) {
             AuthSheet(appState: appState)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $appState.showMascotPicker) {
+            MascotPickerView(appState: appState, isFirstLaunch: false)
+                .presentationDetents([.large])
         }
     }
 }
