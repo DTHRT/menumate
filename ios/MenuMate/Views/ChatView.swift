@@ -17,12 +17,11 @@ struct ChatView: View {
     @State private var scrollTask: Task<Void, Never>?
     @State private var lastStreamScrollAt: Date = .distantPast
     @State private var companionHasArrived = false
+    @State private var companionIsOffscreen = false
     @State private var companionTargetId: String?
     @State private var companionMessageIndex: Int = 0
     @State private var companionX: CGFloat = -84
     @State private var companionY: CGFloat = 180
-    @State private var companionHopY: CGFloat = 0
-    @State private var companionPlaneAngle: Double = 0
     @State private var companionMode: CompanionTravelMode = .standing
     @State private var companionStandingMood: MascotMood = .happy
     @State private var companionMoveTask: Task<Void, Never>?
@@ -31,17 +30,11 @@ struct ChatView: View {
     @State private var latestAnchors: [CompanionAnchor] = []
     @State private var latestStageHeight: CGFloat = 0
     @State private var companionScanOffsetY: CGFloat = 0
-    @State private var companionLandingSquashY: CGFloat = 1.0
-    @State private var parkedPlaneVisible = false
-    @State private var parkedPlaneX: CGFloat = -110
-    @State private var parkedPlaneY: CGFloat = 180
-    @State private var parkedPlaneOpacity: Double = 0
     @FocusState private var isInputFocused: Bool
 
     private enum CompanionTravelMode {
         case standing
         case walking
-        case flying
         case inspecting
     }
 
@@ -49,7 +42,6 @@ struct ChatView: View {
         switch companionMode {
         case .standing: return companionStandingMood
         case .walking: return .walk
-        case .flying: return .plane
         case .inspecting: return .inspect
         }
     }
@@ -71,7 +63,14 @@ struct ChatView: View {
 
                                 ForEach(Array(appState.messages.enumerated()), id: \.element.id) { idx, message in
                                     messageRow(message, index: idx)
-                                        .id(message.id)
+                                    if message.role == .assistant,
+                                       appState.streamingMessageId != message.id,
+                                       let scan = message.scan,
+                                       !scan.result.dishes.isEmpty {
+                                        fullMenuAccordion(scan: scan, messageId: message.id, scrollProxy: proxy)
+                                            .id("full-menu-\(message.id)")
+                                            .padding(.horizontal, 16)
+                                    }
                                 }
 
                                 if let busy = appState.busyLabel {
@@ -85,8 +84,8 @@ struct ChatView: View {
                                     .id("bottom-anchor")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 64)
                         }
+                        .safeAreaPadding(.top, 64)
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
                             isNearBottom: $isNearBottom,
@@ -141,44 +140,18 @@ struct ChatView: View {
                         .animation(.easeOut(duration: 0.2), value: isNearBottom)
                     }
 
-                    // Empty parked airplane left on the runway while the companion visibly hops out of the cockpit,
-                    // then gently taxis away off the left edge
-                    if parkedPlaneVisible {
-                        Image("mascot_plane_empty")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 88, height: 88)
-                            .shadow(color: Theme.greenDark.opacity(0.14), radius: 10, y: 5)
-                            .opacity(parkedPlaneOpacity)
-                            .offset(x: parkedPlaneX, y: parkedPlaneY)
-                            .allowsHitTesting(false)
-                            .zIndex(4)
-                    }
-
-                    // ONE single living companion in the chat — stands & blinks, walks with visible alternating steps,
-                    // swoops in on an airplane & visibly hops out of the cockpit when scrolled far,
-                    // and walks right up to menu photos with a magnifying glass to read them line by line!
+                    // ONE single living companion in the chat — perches calmly above the left edge of its message block
+                    // (zero reserved side gap!), steps off-screen on fast/long scrolls and walks back in once settled,
+                    // and walks right up to active menu photos with a magnifying glass to read them line by line!
                     if companionHasArrived {
-                        ZStack(alignment: .leading) {
-                            if companionMode == .flying {
-                                // Subtle trailing cloud puffs behind the airplane tail
-                                HStack(spacing: 4) {
-                                    Circle().fill(Color.white.opacity(0.75)).frame(width: 8, height: 8)
-                                    Circle().fill(Color.white.opacity(0.55)).frame(width: 11, height: 11)
-                                }
-                                .offset(x: -14, y: 12)
-                            }
-                            MascotView(
-                                character: appState.selectedMascot,
-                                mood: activeCompanionMood,
-                                size: companionMode == .flying ? 88 : (companionMode == .inspecting ? 68 : 60),
-                                animated: true,
-                                shape: .plain
-                            )
-                        }
-                        .scaleEffect(x: 1.0, y: companionLandingSquashY, anchor: .bottom)
-                        .rotationEffect(.degrees(companionMode == .flying ? companionPlaneAngle : 0))
-                        .offset(x: companionX, y: companionY + companionHopY + companionScanOffsetY)
+                        MascotView(
+                            character: appState.selectedMascot,
+                            mood: activeCompanionMood,
+                            size: companionMode == .inspecting ? 66 : 54,
+                            animated: true,
+                            shape: .plain
+                        )
+                        .offset(x: companionX, y: companionY + companionScanOffsetY)
                         .allowsHitTesting(false)
                         .zIndex(5)
                     }
@@ -191,7 +164,7 @@ struct ChatView: View {
                 }
                 .onChange(of: userIsDragging) { _, dragging in
                     if !dragging {
-                        scheduleCompanionSettle(delayMs: 220)
+                        scheduleCompanionSettle(delayMs: 120)
                     }
                 }
             }
@@ -299,17 +272,30 @@ struct ChatView: View {
             return
         }
 
-        // While user is scrolling or decelerating, gently keep current target aligned if it's still on-screen,
-        // and wait for scrolling to settle before making ONE calm trip to the final destination!
-        let topBound: CGFloat = 88
-        let bottomBound: CGFloat = max(topBound + 80, stageHeight - 172)
-        if let currentId = companionTargetId,
-           let current = anchors.first(where: { $0.id == currentId }),
-           current.minY >= topBound - 30 && current.minY <= bottomBound + 20,
-           companionMode == .standing || companionMode == .inspecting {
-            let clampedY = min(max(current.minY - 6, topBound), bottomBound - 36)
-            if abs(clampedY - companionY) > 1.5 {
-                companionY = clampedY
+        // While user is scrolling fast / far, calmly step off the left edge and wait for scroll to stop!
+        let topBound: CGFloat = 76
+        let bottomBound: CGFloat = max(topBound + 80, stageHeight - 24)
+        if userIsDragging,
+           !companionIsOffscreen,
+           companionMode != .inspecting,
+           abs(scrollOffsetY - companionRestScrollY) >= 240 {
+            companionIsOffscreen = true
+            companionMoveTask?.cancel()
+            companionScanTask?.cancel()
+            companionMode = .walking
+            withAnimation(.easeIn(duration: 0.45)) {
+                companionX = -82
+            }
+        } else if !companionIsOffscreen,
+                  let currentId = companionTargetId,
+                  let current = anchors.first(where: { $0.id == currentId }),
+                  current.minY >= topBound - 30 && current.minY <= bottomBound + 20,
+                  companionMode == .standing || companionMode == .inspecting {
+            let perchY = current.isPhoto
+                ? min(max(current.minY + 14, topBound), bottomBound - 50)
+                : min(max(current.minY - 46, topBound), bottomBound - 36)
+            if abs(perchY - companionY) > 1.5 {
+                companionY = perchY
             }
         }
 
@@ -333,10 +319,23 @@ struct ChatView: View {
     private func updateCompanionPosition(anchors: [CompanionAnchor], stageHeight: CGFloat) {
         guard stageHeight > 180, !anchors.isEmpty else { return }
 
-        let topBound: CGFloat = 104
-        let bottomBound: CGFloat = max(topBound + 40, stageHeight - 125)
-        let visible = anchors.filter { $0.minY >= topBound - 36 && $0.minY <= bottomBound + 24 }
-        guard !visible.isEmpty else { return }
+        let topBound: CGFloat = 76
+        let bottomBound: CGFloat = max(topBound + 80, stageHeight - 24)
+        let visible = anchors.filter { $0.minY >= topBound + 12 && $0.minY <= bottomBound }
+        // If no message bubble is in the safe viewport (e.g. reading a tall expanded "Full translated menu"),
+        // calmly step off the left edge so the companion never overlaps the menu title or dish rows!
+        guard !visible.isEmpty else {
+            if companionHasArrived && !companionIsOffscreen {
+                companionIsOffscreen = true
+                companionMoveTask?.cancel()
+                companionScanTask?.cancel()
+                companionMode = .walking
+                withAnimation(.easeIn(duration: 0.45)) {
+                    companionX = -82
+                }
+            }
+            return
+        }
 
         // Only inspect a photo when it is the ACTIVE scan (the latest message in chat is that photo!)
         let activeScanPhotoId: String? = {
@@ -354,38 +353,54 @@ struct ChatView: View {
         } else if appState.busyLabel != nil,
                   let busy = visible.first(where: { $0.id == "busy-indicator" }) {
             target = busy
-        } else if isNearBottom,
-                  let latest = visible.filter({ !$0.isPhoto }).max(by: { $0.minY < $1.minY }) {
-            target = latest
         } else {
-            let focusY = stageHeight * 0.42
             let textAnchors = visible.filter { !$0.isPhoto }
-            let pool = textAnchors.isEmpty ? visible : textAnchors
-            target = pool.min(by: { abs($0.minY - focusY) < abs($1.minY - focusY) }) ?? visible[0]
+            guard !textAnchors.isEmpty else {
+                if companionHasArrived && !companionIsOffscreen {
+                    companionIsOffscreen = true
+                    companionMoveTask?.cancel()
+                    companionScanTask?.cancel()
+                    companionMode = .walking
+                    withAnimation(.easeIn(duration: 0.45)) {
+                        companionX = -82
+                    }
+                }
+                return
+            }
+            if isNearBottom,
+               let latest = textAnchors.max(by: { $0.minY < $1.minY }) {
+                target = latest
+            } else {
+                let focusY = stageHeight * 0.44
+                target = textAnchors.min(by: { abs($0.minY - focusY) < abs($1.minY - focusY) }) ?? textAnchors[0]
+            }
         }
 
-        let clampedY = min(max(target.minY - 6, topBound), bottomBound - 36)
-        // Place the companion right at the actual uploaded photo's left edge so the extended magnifying glass
-        // reaches the photo border without covering menu text or blocking taps (.allowsHitTesting(false))
-        let desiredX: CGFloat = target.isPhoto ? max(8, target.minX - 62) : 10
+        // Perch directly above the left edge of its own message bubble (zero side gap, never covers text),
+        // or right at the left edge of the actual uploaded photo during active scan!
+        let perchY = target.isPhoto
+            ? min(max(target.minY + 14, topBound), bottomBound - 50)
+            : min(max(target.minY - 46, topBound), bottomBound - 36)
+        let desiredX: CGFloat = target.isPhoto ? max(8, target.minX - 62) : 20
 
-        // First entrance: walk smoothly in from left edge with visible alternating footsteps
+        // First entrance: walk calmly in from left edge onto the perch above its message
         if !companionHasArrived {
             companionHasArrived = true
+            companionIsOffscreen = false
             companionTargetId = target.id
             companionMessageIndex = target.messageIndex
             companionRestScrollY = scrollOffsetY
             companionStandingMood = target.mood
-            companionY = clampedY
+            companionY = perchY
             companionX = -82
             companionMode = .walking
 
-            withAnimation(.easeInOut(duration: 1.45)) {
+            withAnimation(.easeInOut(duration: 1.35)) {
                 companionX = desiredX
             }
             companionMoveTask?.cancel()
             companionMoveTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(1480))
+                try? await Task.sleep(for: .milliseconds(1380))
                 guard !Task.isCancelled else { return }
                 if target.isPhoto {
                     startPhotoInspection()
@@ -396,133 +411,85 @@ struct ChatView: View {
             return
         }
 
-        // Same target moving while scrolling: stay smoothly aligned beside it
-        if target.id == companionTargetId {
+        // Same target moving while scrolling (and still on screen): stay smoothly perched above it
+        if target.id == companionTargetId && !companionIsOffscreen {
             companionStandingMood = target.mood
-            if companionMode != .flying {
-                if abs(clampedY - companionY) > 1.5 {
-                    companionY = clampedY
-                }
-                if companionMode == .standing && abs(companionX - desiredX) > 2 {
-                    withAnimation(.easeInOut(duration: 0.45)) {
-                        companionX = desiredX
-                    }
+            if abs(perchY - companionY) > 1.5 {
+                companionY = perchY
+            }
+            if companionMode == .standing && abs(companionX - desiredX) > 2 {
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    companionX = desiredX
                 }
             }
             return
         }
 
-        // Switching to a new target — always clean up any in-flight landing/parked plane first!
-        let viewportDistance = abs(clampedY - companionY)
+        // Switching to a new target (or returning from off-screen after a fast/long scroll settled)
+        let viewportDistance = abs(perchY - companionY)
         let scrollTravelDistance = abs(scrollOffsetY - companionRestScrollY)
         let messageJump = abs(target.messageIndex - companionMessageIndex)
+        let wasOffscreen = companionIsOffscreen
         companionTargetId = target.id
         companionMessageIndex = target.messageIndex
         companionRestScrollY = scrollOffsetY
         companionStandingMood = target.mood
         companionMoveTask?.cancel()
         companionScanTask?.cancel()
-        if parkedPlaneVisible {
-            parkedPlaneVisible = false
-            parkedPlaneOpacity = 0
-        }
-        companionHopY = 0
-        companionLandingSquashY = 1.0
         withAnimation(.easeOut(duration: 0.2)) {
             companionScanOffsetY = 0
         }
 
         if target.isPhoto {
             // Walk calmly right up to the actual menu photo's left edge, then read it line by line with magnifying glass!
+            companionIsOffscreen = false
             companionMode = .walking
-            let walkSecs = min(1.55, max(1.05, Double(viewportDistance + abs(desiredX - companionX)) / 155.0))
+            if wasOffscreen {
+                companionY = perchY
+            }
+            let walkSecs = min(1.50, max(1.05, Double(viewportDistance + abs(desiredX - companionX)) / 155.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
-                    companionY = min(max(target.minY + 14, topBound), bottomBound - 50)
+                    companionY = perchY
                 }
                 try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 50))
                 guard !Task.isCancelled else { return }
                 startPhotoInspection()
             }
-        } else if messageJump >= 3 || scrollTravelDistance >= 420 {
-            // Far scroll -> calm, ~1.5x slower airplane glide, soft touchdown bounce, visible cockpit climb-out, then walk!
-            companionMode = .flying
-            parkedPlaneVisible = false
-            companionX = -115
-            companionY = max(topBound, clampedY - 30)
-            companionPlaneAngle = -14
-            companionHopY = 0
-            companionLandingSquashY = 1.0
-
+        } else if wasOffscreen || messageJump >= 3 || scrollTravelDistance >= 360 {
+            // Fast / long scroll: exit off the left edge (if not already offscreen), then calmly walk back in above the settled message!
+            companionMode = .walking
             companionMoveTask = Task { @MainActor in
-                // Phase 1: Smooth glide-in & approach (1.20s)
-                withAnimation(.easeOut(duration: 1.20)) {
-                    companionX = -10
-                    companionY = clampedY
-                    companionPlaneAngle = 0
-                }
-                try? await Task.sleep(for: .milliseconds(1220))
-                guard !Task.isCancelled else { return }
-
-                // Phase 2: Gentle touchdown suspension bounce (0.40s)
-                withAnimation(.easeIn(duration: 0.16)) {
-                    companionLandingSquashY = 0.90
-                }
-                try? await Task.sleep(for: .milliseconds(170))
-                guard !Task.isCancelled else { return }
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.65)) {
-                    companionLandingSquashY = 1.0
-                }
-                try? await Task.sleep(for: .milliseconds(240))
-                guard !Task.isCancelled else { return }
-
-                // Phase 3: Leave the empty plane visibly parked on the runway while character calmly hops OUT of the cockpit!
-                parkedPlaneX = -10
-                parkedPlaneY = clampedY
-                parkedPlaneOpacity = 1.0
-                parkedPlaneVisible = true
-
-                companionMode = .walking
-                withAnimation(.easeOut(duration: 0.34)) {
-                    companionHopY = -20
-                    companionX = 24
-                }
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-
-                // Character lands softly while the empty plane gently taxis away off-screen!
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.68)) {
-                    companionHopY = 0
-                    companionLandingSquashY = 0.92
-                }
-                withAnimation(.easeInOut(duration: 0.88)) {
-                    parkedPlaneX = -118
-                    parkedPlaneOpacity = 0.0
-                }
-                try? await Task.sleep(for: .milliseconds(210))
-                guard !Task.isCancelled else { return }
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.75)) {
-                    companionLandingSquashY = 1.0
+                if !wasOffscreen {
+                    companionIsOffscreen = true
+                    withAnimation(.easeIn(duration: 0.48)) {
+                        companionX = -82
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard !Task.isCancelled else { return }
                 }
 
-                // Phase 4: Take calm walking steps into place beside the message (0.68s)
-                withAnimation(.easeInOut(duration: 0.68)) {
+                // Reposition vertically while off-screen, then walk calmly back in onto the bubble's top-left perch
+                companionY = perchY
+                companionX = -82
+                companionIsOffscreen = false
+                withAnimation(.easeOut(duration: 0.95)) {
                     companionX = desiredX
                 }
-                try? await Task.sleep(for: .milliseconds(700))
+                try? await Task.sleep(for: .milliseconds(980))
                 guard !Task.isCancelled else { return }
-                parkedPlaneVisible = false
                 companionMode = .standing
             }
         } else {
-            // Nearby message -> calm, readable multi-step walk (~1.5x slower)
+            // Nearby message -> calm, readable multi-step walk onto the new bubble's top-left perch
+            companionIsOffscreen = false
             companionMode = .walking
-            let walkSecs = min(1.65, max(1.10, Double(viewportDistance) / 140.0))
+            let walkSecs = min(1.55, max(1.05, Double(viewportDistance) / 145.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
-                    companionY = clampedY
+                    companionY = perchY
                 }
                 try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 50))
                 guard !Task.isCancelled else { return }
@@ -648,72 +615,69 @@ struct ChatView: View {
             let shownText = isStreaming ? appState.streamingText : (message.text ?? "")
 
             VStack(alignment: .leading, spacing: 12) {
-                // Assistant bubble row (single companion lane on the left — zero duplicated mascots!)
-                HStack(alignment: .top, spacing: 10) {
-                    Color.clear
-                        .frame(width: 58, height: 1)
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(
-                                    key: CompanionAnchorKey.self,
-                                    value: [
-                                        CompanionAnchor(
-                                            id: message.id,
-                                            minX: geo.frame(in: .named("chat-stage")).minX,
-                                            minY: geo.frame(in: .named("chat-stage")).minY,
-                                            mood: mood,
-                                            messageIndex: index
-                                        )
-                                    ]
-                                )
-                            }
-                        )
+                // Assistant bubble row — flush-left (zero reserved side gap!), with steady top breathing room
+                // so the single companion perches cleanly above the left edge of its bubble without covering text or jumping layout
+                VStack(alignment: .leading, spacing: 10) {
+                    if !shownText.isEmpty || isStreaming {
+                        MarkdownTextView(text: isStreaming ? streamingMarkdown(shownText) : shownText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
+                    }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        if !shownText.isEmpty || isStreaming {
-                            MarkdownTextView(text: isStreaming ? streamingMarkdown(shownText) : shownText)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 11)
-                                .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
-                        }
-
-                        if !isStreaming, let serveDish = message.serveDish {
-                            Button {
-                                Haptics.medium()
-                                appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Label("SHOW THE SERVER", systemImage: "hand.raised.fill")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(Theme.mintGlow)
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(serveDish.originalName)
-                                            .font(.title3.weight(.bold))
-                                            .foregroundStyle(.white)
-                                        if !appState.userAllergies.isEmpty {
-                                            Text("+ allergy note")
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(Color(red: 1.0, green: 0.75, blue: 0.75))
-                                        }
+                    if !isStreaming, let serveDish = message.serveDish {
+                        Button {
+                            Haptics.medium()
+                            appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("SHOW THE SERVER", systemImage: "hand.raised.fill")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Theme.mintGlow)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(serveDish.originalName)
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(.white)
+                                    if !appState.userAllergies.isEmpty {
+                                        Text("+ allergy note")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color(red: 1.0, green: 0.75, blue: 0.75))
                                     }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(14)
-                                .background(
-                                    LinearGradient(
-                                        colors: [Theme.textPrimary, Theme.greenDark],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                )
-                                .shadow(color: Theme.greenDark.opacity(0.20), radius: 10, y: 4)
                             }
-                            .buttonStyle(BouncyButtonStyle())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(
+                                LinearGradient(
+                                    colors: [Theme.textPrimary, Theme.greenDark],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            )
+                            .shadow(color: Theme.greenDark.opacity(0.20), radius: 10, y: 4)
                         }
+                        .buttonStyle(BouncyButtonStyle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: CompanionAnchorKey.self,
+                            value: [
+                                CompanionAnchor(
+                                    id: message.id,
+                                    minX: geo.frame(in: .named("chat-stage")).minX,
+                                    minY: geo.frame(in: .named("chat-stage")).minY,
+                                    mood: mood,
+                                    messageIndex: index
+                                )
+                            ]
+                        )
+                    }
+                )
+                .padding(.top, 34)
                 .padding(.horizontal, 16)
 
                 // Full-bleed edge-to-edge native snapping carousel (never clipped on left!)
@@ -728,9 +692,6 @@ struct ChatView: View {
                             }
                         )
                     }
-
-                    fullMenuAccordion(scan: scan)
-                        .padding(.horizontal, 16)
                 }
 
                 // Quick reply chips
@@ -758,8 +719,7 @@ struct ChatView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.leading, 70)
-                    .padding(.trailing, 16)
+                    .padding(.horizontal, 16)
                 }
             }
         }
@@ -767,16 +727,27 @@ struct ChatView: View {
 
     // MARK: - Full Translated Menu Accordion
 
-    private func fullMenuAccordion(scan: ScanPayload) -> some View {
-        let isOpen = expandedMenus.contains(scan.id)
+    private func fullMenuAccordion(scan: ScanPayload, messageId: String, scrollProxy: ScrollViewProxy) -> some View {
+        let isOpen = expandedMenus.contains(messageId)
         return VStack(spacing: 0) {
             Button {
                 Haptics.light()
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
                     if isOpen {
-                        expandedMenus.remove(scan.id)
+                        expandedMenus.remove(messageId)
                     } else {
-                        expandedMenus.insert(scan.id)
+                        expandedMenus.insert(messageId)
+                        isAutoScrollEnabled = false
+                    }
+                }
+                if !isOpen {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(90))
+                        withAnimation(.easeInOut(duration: 0.38)) {
+                            scrollProxy.scrollTo("full-menu-\(messageId)", anchor: .top)
+                        }
+                        try? await Task.sleep(for: .milliseconds(420))
+                        scheduleCompanionSettle(delayMs: 80)
                     }
                 }
             } label: {
@@ -889,36 +860,33 @@ struct ChatView: View {
     // MARK: - Thinking Indicator
 
     private func thinkingRow(_ label: String) -> some View {
-        HStack(spacing: 10) {
-            Color.clear
-                .frame(width: 58, height: 1)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: CompanionAnchorKey.self,
-                            value: [
-                                CompanionAnchor(
-                                    id: "busy-indicator",
-                                    minX: geo.frame(in: .named("chat-stage")).minX,
-                                    minY: geo.frame(in: .named("chat-stage")).minY,
-                                    mood: .think,
-                                    messageIndex: appState.messages.count
-                                )
-                            ]
-                        )
-                    }
-                )
-            HStack(spacing: 8) {
-                ProgressView()
-                    .tint(Theme.green)
-                Text(label)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.greenDark)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .mmGlassCapsule(tint: Theme.green.opacity(0.12))
+        HStack(spacing: 8) {
+            ProgressView()
+                .tint(Theme.green)
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.greenDark)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .mmGlassCapsule(tint: Theme.green.opacity(0.12))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: CompanionAnchorKey.self,
+                    value: [
+                        CompanionAnchor(
+                            id: "busy-indicator",
+                            minX: geo.frame(in: .named("chat-stage")).minX,
+                            minY: geo.frame(in: .named("chat-stage")).minY,
+                            mood: .think,
+                            messageIndex: appState.messages.count
+                        )
+                    ]
+                )
+            }
+        )
+        .padding(.top, 34)
     }
 
     // MARK: - Floating Liquid Glass Composer Bar
