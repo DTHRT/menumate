@@ -909,6 +909,45 @@ enum TasteOptions {
         "None", "Vegetarian", "Vegan", "Pescatarian", "Halal", "No pork", "No beef"
     ]
 
+    static func onboardingRestrictions(_ answers: [String]) -> (allergies: [String], diets: [String], explicitlyNone: Bool, reportsAllergy: Bool) {
+        func matches(_ pattern: String, _ text: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        let noRestrictions = #"^(?:no allerg(?:y|ies)|no (?:dietary )?restrictions|none|нет аллерги[ий]|без аллерги[ий]|нет ограничений|알레르기 없(?:음|어요)|알레르기가 없어요|제한 없어요)[.!\s]*$"#
+        let allergyReport = "allerg|intoleran|аллерг|непереносим|알레르기|알러지"
+        let restrictionAnswers = answers.enumerated().compactMap { index, answer in
+            (index == 1 || matches(allergyReport + "|can't eat|cannot eat|must avoid|нельзя|못 먹", answer))
+                && !matches(noRestrictions, answer) ? answer : nil
+        }.joined(separator: "\n")
+        let allergies = [
+            ("Peanuts", #"\bpeanuts?\b|арахис|땅콩"#),
+            ("Tree nuts", #"\b(?:tree[ -]?)?nuts?\b|almond|walnut|cashew|pistachio|hazelnut|орех|견과|아몬드|호두|캐슈"#),
+            ("Shellfish", "shellfish|shrimp|prawn|crab|lobster|clam|mussel|oyster|squid|octopus|seafood|ракообраз|кревет|краб|моллюск|морепродукт|갑각류|조개|새우|해산물|굴|오징어|문어"),
+            ("Fish", #"\bfish\b|\bseafood\b|рыб|морепродукт|생선|해산물"#),
+            ("Dairy", #"dairy|\bmilk\b|cheese|lactose|молок|лактоз|сыр|우유|유제품|치즈"#),
+            ("Eggs", #"\beggs?\b|яйц|계란|달걀"#),
+            ("Gluten", #"gluten|\bwheat\b|глютен|пшениц|글루텐|밀가루"#),
+            ("Soy", #"\bsoy(?:beans?)?\b|\btofu\b|со[ияе]|тофу|대두|두부"#),
+            ("Sesame", "sesame|кунжут|참깨"),
+        ].compactMap { matches($0.1, restrictionAnswers) ? $0.0 : nil }
+
+        let allAnswers = answers.joined(separator: "\n")
+        var diets = [
+            ("Vegan", #"\bvegans?\b|веган|비건|완전 채식"#),
+            ("Vegetarian", #"\bvegetarian\b|вегетариан|채식"#),
+            ("Pescatarian", #"\bpesc[ae]tarian\b|пескетариан|페스코|페스카"#),
+            ("Halal", #"\bhalal\b|халяль?|할랄"#),
+            ("No pork", #"\bno pork\b|без свинин|не ем свинин|돼지고기.{0,8}(?:안 먹|못 먹|제외|금지)"#),
+            ("No beef", #"\bno beef\b|без говядин|не ем говядин|(?:소고기|쇠고기).{0,8}(?:안 먹|못 먹|제외|금지)"#),
+        ].compactMap { matches($0.1, allAnswers) ? $0.0 : nil }
+        if diets.contains("Vegan") { diets.removeAll { $0 == "Vegetarian" } }
+        let explicitlyNone = answers.indices.contains(1) && matches(noRestrictions, answers[1])
+        let reportsAllergy = restrictionAnswers.components(separatedBy: CharacterSet(charactersIn: ",;\n")).contains {
+            matches(allergyReport, $0) && !matches(noRestrictions, $0.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return (allergies, diets, explicitlyNone, reportsAllergy)
+    }
+
     static let favorites = [
         "Noodles", "Rice dishes", "Soups & stews", "Grilled meat", "Seafood",
         "Fried food", "Veggies", "Street food", "Sweet"

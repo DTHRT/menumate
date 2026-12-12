@@ -22,6 +22,7 @@ final class AppState {
     private(set) var activeChatID = UUID()
     private var chatGeneration = UUID()
     private var savedChats: [StoredChat] = []
+    private(set) var onboardingReview: Profile?
 
     // ChatGPT-style character-by-character streaming state
     var streamingMessageId: String?
@@ -174,6 +175,10 @@ final class AppState {
         }
     }
 
+    private func onboardingStoreKey(for userId: String) -> String {
+        "menumate-onboarding-pending-v1-\(userId)"
+    }
+
     private struct ChatArchive: Codable {
         let activeID: UUID
         let chats: [StoredChat]
@@ -256,6 +261,21 @@ final class AppState {
         do {
             let sess = try await client.ensureSession()
             guard generation == chatGeneration else { return }
+            self.session = sess
+            let pendingData = UserDefaults.standard.data(forKey: onboardingStoreKey(for: sess.user.id))
+            if let pendingData, let pending = try? JSONDecoder().decode([ChatMessage].self, from: pendingData),
+               pending.last?.role == .user {
+                self.profile = nil
+                onboardingStep = 2
+                messages = Array(pending.dropLast())
+                if let index = messages.indices.last {
+                    messages[index].quickReplies = TasteOptions.onboardingQuestion(at: 2, for: selectedMascot).quick
+                }
+                chatContext = ChatContext()
+                prepareOnboardingReview(pending, userId: sess.user.id)
+                return
+            }
+            onboardingReview = nil
             let loadedProfile = try await client.getProfile(userId: sess.user.id)
             guard generation == chatGeneration else { return }
             self.session = sess
@@ -413,6 +433,24 @@ final class AppState {
 
     // MARK: - Chat Flow
 
+    private func prepareOnboardingReview(_ pending: [ChatMessage], userId: String) {
+        let answers = pending.filter { $0.role == .user }.compactMap(\.text)
+        let restrictions = TasteOptions.onboardingRestrictions(answers)
+        let spiceOptions = TasteOptions.onboardingQuestion(at: 2, for: selectedMascot).quick
+        onboardingReview = Profile(
+            id: userId,
+            spice: answers.last.flatMap { spiceOptions.firstIndex(of: $0) } ?? 1,
+            allergies: restrictions.allergies,
+            diet: restrictions.diets.count == 1 ? restrictions.diets[0] : "none",
+            notes: answers.joined(separator: " | ")
+        )
+        errorBanner = L10n.t(
+            "We couldn't confirm your preferences. Review your allergies and diet in Settings, then save them yourself.",
+            ru: "Не удалось подтвердить предпочтения. Проверь аллергии и диету в настройках и сохрани их вручную.",
+            ko: "취향을 확인하지 못했어요. 설정에서 알레르기와 식단을 확인한 다음 직접 저장해 주세요."
+        )
+    }
+
     func sendMessage(_ rawText: String) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, onboardingStep >= 0, busyLabel == nil else { return }
@@ -423,6 +461,8 @@ final class AppState {
         let onboardingQuickReplies = onboardingQuestionIndex.flatMap { messages[$0].quickReplies }
         clearQuickReplies()
         messages.append(ChatMessage(role: .user, text: text))
+        let onboardingHistory = onboardingStep == 2 ? messages : []
+        let onboardingUserId = onboardingStep == 2 ? session?.user.id : nil
 
         if onboardingStep >= 0 && onboardingStep < 2 {
             onboardingStep += 1
@@ -445,17 +485,29 @@ final class AppState {
             }
 
             if onboardingStep == 2 {
+                guard let uid = onboardingUserId else { throw SupabaseError.notSignedIn }
+                if let data = try? JSONEncoder().encode(onboardingHistory) {
+                    UserDefaults.standard.set(data, forKey: onboardingStoreKey(for: uid))
+                }
                 let res = try await client.invokeChat(task: "onboard", messages: history, context: chatContext)
                 guard generation == chatGeneration else { return }
-                guard res.profileSaved, let uid = session?.user.id else {
-                    throw SupabaseError.serverError(L10n.t("Your preferences weren’t saved. Please try again.", ru: "Не удалось сохранить предпочтения. Попробуйте снова.", ko: "취향을 저장하지 못했습니다. 다시 시도하세요."))
+                let answers = onboardingHistory.filter { $0.role == .user }.compactMap(\.text)
+                let restrictions = TasteOptions.onboardingRestrictions(answers)
+                guard res.profileSaved, !res.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let savedProfile = try await client.getProfile(userId: uid),
+                      generation == chatGeneration,
+                      session?.user.id == uid, onboardingStep == 2,
+                      restrictions.allergies.allSatisfy({ savedProfile.allergies.contains($0) }),
+                      restrictions.diets.count <= 1,
+                      restrictions.diets.allSatisfy({ savedProfile.diet.caseInsensitiveCompare($0) == .orderedSame }),
+                      !restrictions.reportsAllergy || !savedProfile.allergies.isEmpty,
+                      restrictions.explicitlyNone || !savedProfile.allergies.isEmpty
+                        || !["", "none"].contains(savedProfile.diet.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else {
+                    throw SupabaseError.serverError("Unconfirmed profile save")
                 }
-                let updatedProfile = try await client.getProfile(userId: uid)
-                guard generation == chatGeneration else { return }
-                guard let updatedProfile else {
-                    throw SupabaseError.serverError(L10n.t("Could not verify saved preferences. Please try again.", ru: "Не удалось проверить сохранённые предпочтения. Попробуйте снова.", ko: "저장된 취향을 확인하지 못했습니다. 다시 시도하세요."))
-                }
-                self.profile = updatedProfile
+                self.profile = savedProfile
+                onboardingReview = nil
+                UserDefaults.standard.removeObject(forKey: onboardingStoreKey(for: uid))
                 onboardingStep = 3
                 busyLabel = nil
                 Haptics.success()
@@ -579,11 +631,9 @@ final class AppState {
                messages.indices.contains(questionIndex), messages.count == questionIndex + 2 {
                 messages.removeLast()
                 messages[questionIndex].quickReplies = onboardingQuickReplies
-                errorBanner = L10n.t(
-                    "We couldn't confirm your preferences were saved. Please try again.",
-                    ru: "Не удалось подтвердить сохранение предпочтений. Попробуй ещё раз.",
-                    ko: "취향이 저장됐는지 확인하지 못했어요. 다시 시도해 주세요."
-                )
+                if let uid = onboardingUserId, session?.user.id == uid {
+                    prepareOnboardingReview(onboardingHistory, userId: uid)
+                }
                 return
             }
             errorBanner = localizedServiceError(error)
@@ -939,13 +989,27 @@ final class AppState {
     // MARK: - Profile
 
     func saveProfile(_ updated: Profile) async throws {
+<<<<<<< ours
         let generation = chatGeneration
+||||||| base
+=======
+        guard busyLabel == nil || onboardingStep != 2 else {
+            throw SupabaseError.serverError(L10n.t(
+                "Wait for the current save to finish.",
+                ru: "Дождитесь завершения сохранения.",
+                ko: "현재 저장이 끝날 때까지 기다려 주세요."
+            ))
+        }
+>>>>>>> theirs
         let sess = try await client.ensureSession()
         var row = updated
         row.id = sess.user.id
         try await client.upsertProfile(row)
         guard generation == chatGeneration else { return }
         self.profile = row
+        onboardingReview = nil
+        errorBanner = nil
+        UserDefaults.standard.removeObject(forKey: onboardingStoreKey(for: row.id))
         if onboardingStep < 3 {
             onboardingStep = 3
             messages = [welcomeBackMessage()]
@@ -1090,7 +1154,18 @@ final class AppState {
     }
 
     func signOutAndRestartGuest() async {
+<<<<<<< ours
         resetAccountState()
+||||||| base
+        let oldUserId = session?.user.id
+        clearPersistedChat(for: oldUserId)
+=======
+        let oldUserId = session?.user.id
+        clearPersistedChat(for: oldUserId)
+        if let oldUserId { UserDefaults.standard.removeObject(forKey: onboardingStoreKey(for: oldUserId)) }
+        onboardingReview = nil
+        errorBanner = nil
+>>>>>>> theirs
         await client.signOut()
         await reloadSessionAndState()
     }

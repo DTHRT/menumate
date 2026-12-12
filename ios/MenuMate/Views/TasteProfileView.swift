@@ -19,6 +19,16 @@ struct TasteProfileView: View {
         let selectedDiet = diet
         NavigationStack {
             Form {
+                if appState.onboardingReview != nil {
+                    Section {
+                        Text(L10n.t(
+                            "Check the suggested allergies and diet. Add anything missing before saving.",
+                            ru: "Проверь предложенные аллергии и диету. Добавь всё, чего не хватает, перед сохранением.",
+                            ko: "추천 알레르기와 식단을 확인하고 빠진 항목을 추가한 뒤 저장해 주세요."
+                        ))
+                        .font(.subheadline)
+                    }
+                }
                 Section {
                     Picker(
                         L10n.t("Language", ru: "Язык", ko: "언어"),
@@ -321,6 +331,9 @@ struct TasteProfileView: View {
             .task(id: appState.profile) {
                 syncFromProfile()
             }
+            .onChange(of: appState.onboardingReview) { _, _ in
+                syncFromProfile()
+            }
         }
     }
 
@@ -412,7 +425,7 @@ struct TasteProfileView: View {
     }
 
     private func syncFromProfile() {
-        guard let p = appState.profile else { return }
+        guard let p = appState.onboardingReview ?? appState.profile else { return }
         spice = p.spice
         allergiesText = p.allergies.joined(separator: ", ")
         diet = p.diet.lowercased() == "none" ? "None" : p.diet

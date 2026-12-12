@@ -291,7 +291,10 @@ struct ChatView: View {
                 ),
                 presenting: appState.errorBanner
             ) { _ in
-                Button(L10n.t("OK", ru: "OK", ko: "확인"), role: .cancel) {}
+                Button(L10n.t("Review in Settings", ru: "Проверить в настройках", ko: "설정에서 확인")) {
+                    appState.selectedTab = .taste
+                }
+                Button(L10n.t("Cancel", ru: "Отмена", ko: "취소"), role: .cancel) {}
             } message: { error in
                 Text(error)
             }
