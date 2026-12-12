@@ -40,7 +40,7 @@ struct PeppersView: View {
                         .foregroundStyle(clamped >= 3 ? Color.red : Color.orange)
                 }
             }
-            .accessibilityLabel("Spice \(clamped) of 3")
+            .accessibilityLabel(L10n.t("Spice \(clamped) of 3", ru: "Острота \(clamped) из 3", ko: "매운맛 \(clamped)/3"))
         }
     }
 }

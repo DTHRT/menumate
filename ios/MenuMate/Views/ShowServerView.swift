@@ -92,7 +92,7 @@ struct ShowServerView: View {
                     .mmGlassCircle(interactive: true)
                     .padding()
             }
-            .accessibilityLabel("Close")
+            .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
         }
     }
 
@@ -290,7 +290,11 @@ struct ShowServerView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             }
-            Text("I'm allergic to \(allergies.joined(separator: ", ").lowercased()). Can you leave it out?")
+            Text(L10n.t(
+                "I'm allergic to \(allergies.joined(separator: ", ").lowercased()). Can you leave it out?",
+                ru: "У меня аллергия на \(allergies.joined(separator: ", ").lowercased()). Можно убрать из блюда?",
+                ko: "\(allergies.joined(separator: ", ").lowercased()) 알레르기가 있어요. 빼 주실 수 있나요?"
+            ))
                 .font(.footnote)
                 .foregroundStyle(.red.opacity(0.85))
                 .multilineTextAlignment(.center)

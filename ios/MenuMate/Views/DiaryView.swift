@@ -87,7 +87,11 @@ struct DiaryView: View {
             if appState.orders.isEmpty {
                 HStack(spacing: 14) {
                     MascotView(character: appState.selectedMascot, mood: .happy, size: 56, animated: true, shape: .plain)
-                    Text("Nothing yet. Tap \"I'll order this\" on any dish and \(appState.selectedMascot.displayName) will remember your taste.")
+                    Text(L10n.t(
+                        "Nothing yet. Tap \"I'll order this\" on any dish and \(appState.selectedMascot.displayName) will remember your taste.",
+                        ru: "Пока пусто. Нажми «Закажу это» на любом блюде — и \(appState.selectedMascot.displayName) запомнит твой вкус.",
+                        ko: "아직 기록이 없어요. 요리에서 \"이걸로 주문\"을 누르면 \(appState.selectedMascot.displayName)가 취향을 기억해요."
+                    ))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +139,7 @@ struct DiaryView: View {
 
             if appState.scans.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("No menus scanned yet.")
+                    Text(L10n.t("No menus scanned yet.", ru: "Отсканированных меню пока нет.", ko: "아직 스캔한 메뉴판이 없어요."))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                     Button {
@@ -143,7 +147,7 @@ struct DiaryView: View {
                         appState.selectedTab = .chat
                         Task { await appState.scanSampleMenu() }
                     } label: {
-                        Label("Try sample Korean menu", systemImage: "sparkles")
+                        Label(L10n.t("Try sample Korean menu", ru: "Пример корейского меню", ko: "샘플 한국 메뉴 체험"), systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
@@ -178,14 +182,18 @@ struct DiaryView: View {
 
                                     VStack(alignment: .leading, spacing: 4) {
                                         let lang = result.restaurantLanguage.map { " · \($0)" } ?? ""
-                                        Text("\(scan.formattedDate) · \(result.dishes.count) dishes\(lang)")
+                                        Text(L10n.t(
+                                            "\(scan.formattedDate) · \(result.dishes.count) dishes\(lang)",
+                                            ru: "\(scan.formattedDate) · \(result.dishes.count) блюд\(lang)",
+                                            ko: "\(scan.formattedDate) · \(result.dishes.count)개 메뉴\(lang)"
+                                        ))
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(Theme.textSecondary)
                                             .lineLimit(1)
 
                                         let pickNames = result.topPicks
                                             .compactMap { $0.index < result.dishes.count ? result.dishes[$0.index].englishName : nil }
-                                        Text(pickNames.isEmpty ? "View menu" : pickNames.joined(separator: " · "))
+                                        Text(pickNames.isEmpty ? L10n.t("View menu", ru: "Открыть меню", ko: "메뉴 보기") : pickNames.joined(separator: " · "))
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(Theme.textPrimary)
                                             .lineLimit(2)
@@ -269,7 +277,11 @@ struct ScanDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("FULL MENU (\(scan.result.dishes.count) DISHES)")
+                    Text(L10n.t(
+                        "FULL MENU (\(scan.result.dishes.count) DISHES)",
+                        ru: "ВСЁ МЕНЮ (\(scan.result.dishes.count) ПОЗИЦИЙ)",
+                        ko: "전체 메뉴 (\(scan.result.dishes.count)개)"
+                    ))
                         .font(.caption.weight(.bold))
                         .tracking(0.5)
                         .foregroundStyle(Theme.textSecondary)
@@ -313,7 +325,7 @@ struct ScanDetailView: View {
                                         Text("·")
                                         PeppersView(level: dish.spice)
                                         if rank >= 0 {
-                                            Text("Top pick")
+                                            Text(L10n.t("Top pick", ru: "Топ выбор", ko: "추천"))
                                                 .font(.caption2.weight(.bold))
                                                 .foregroundStyle(Theme.greenDark)
                                                 .padding(.horizontal, 7)
@@ -353,7 +365,7 @@ struct ScanDetailView: View {
             .padding(.bottom, 28)
         }
         .background(AmbientGreenBackdrop())
-        .navigationTitle("Menu Results")
+        .navigationTitle(L10n.t("Menu Results", ru: "Результаты меню", ko: "메뉴 분석 결과"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -361,7 +373,7 @@ struct ScanDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 DishPhotoView(dish: dish, imageURLString: pick.image, height: 154)
-                Text("#\(rank + 1) Pick")
+                Text(L10n.t("#\(rank + 1) Pick", ru: "Выбор #\(rank + 1)", ko: "추천 #\(rank + 1)"))
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
@@ -402,7 +414,7 @@ struct ScanDetailView: View {
                     Text("·")
                     PeppersView(level: dish.spice)
                     if let kcal = dish.kcal {
-                        Text("· ~\(kcal) kcal")
+                        Text(L10n.t("· ~\(kcal) kcal", ru: "· ~\(kcal) ккал", ko: "· ~\(kcal) kcal"))
                     }
                 }
                 .font(.caption)
@@ -453,7 +465,7 @@ struct ScanDetailView: View {
                             .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(BouncyButtonStyle())
-                    .accessibilityLabel("Show to server")
+                    .accessibilityLabel(L10n.t("Show to server", ru: "Показать официанту", ko: "직원에게 보여주기"))
                 }
                 .padding(.top, 2)
             }
