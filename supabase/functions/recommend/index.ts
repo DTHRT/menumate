@@ -2,7 +2,17 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { offlineRepick, samplePicks } from "./fallback.ts";
 import { enrichDishSafety, filterSafePicks } from "./diet.ts";
-import { dishImage } from "./images.ts";
+import { dishImage, drainPendingImages, generateMissingForDishes } from "./images.ts";
+
+// deno-lint-ignore no-explicit-any
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+
+function scheduleBackgroundImages(dishes: unknown[]) {
+  const work = generateMissingForDishes(dishes);
+  if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) {
+    EdgeRuntime.waitUntil(work);
+  }
+}
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -58,6 +68,11 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: "Not signed in" }, 401);
 
     const body = await req.json();
+    if (body.action === "backfill_images") {
+      const limit = Math.min(20, Math.max(1, Number(body.limit) || 6));
+      const stats = await drainPendingImages(limit);
+      return json(stats);
+    }
     if (body.scan_id) {
       const { scan_id, request = "", exclude = [], message = "" } = body;
       const [{ data: old }, { data: profile }] = await Promise.all([
@@ -98,6 +113,7 @@ Deno.serve(async (req) => {
       const result = { ...old.result, dishes, top_picks: picks };
       const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
       if (scanErr) return json({ error: scanErr.message }, 500);
+      scheduleBackgroundImages(dishes);
 
       const dietLabel = profile?.diet && profile.diet !== "none" ? `${profile.diet.toLowerCase()} ` : "";
       let intro = String(out?.intro || "").trim();
@@ -174,6 +190,7 @@ Deno.serve(async (req) => {
 
     const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: path, result }).select("id").single();
     if (scanErr) return json({ error: scanErr.message }, 500);
+    scheduleBackgroundImages(result.dishes);
     return json({ scan_id: scan.id, result });
   } catch (e) {
     return json({ error: String(e) }, 500);
