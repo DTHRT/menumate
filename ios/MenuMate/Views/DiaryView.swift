@@ -192,7 +192,7 @@ struct DiaryView: View {
                                             .lineLimit(1)
 
                                         let pickNames = result.topPicks
-                                            .compactMap { $0.index < result.dishes.count ? result.dishes[$0.index].englishName : nil }
+                                            .compactMap { $0.index < result.dishes.count ? result.dishes[$0.index].displayName : nil }
                                         Text(pickNames.isEmpty ? L10n.t("View menu", ru: "Открыть меню", ko: "메뉴 보기") : pickNames.joined(separator: " · "))
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(Theme.textPrimary)
@@ -248,12 +248,20 @@ struct ScanDetailView: View {
                 HStack(spacing: 12) {
                     MascotView(character: appState.selectedMascot, mood: .celebrate, size: 54, animated: true, shape: .plain)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(appState.selectedMascot.displayName)'s top \(scan.result.topPicks.count) for you")
+                        Text(L10n.t(
+                            "\(appState.selectedMascot.displayName)'s top \(scan.result.topPicks.count) for you",
+                            ru: "Топ-\(scan.result.topPicks.count) от \(appState.selectedMascot.displayName) для тебя",
+                            ko: "\(appState.selectedMascot.displayName)의 추천 TOP \(scan.result.topPicks.count)"
+                        ))
                             .font(.title3.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
-                        let lang = scan.result.restaurantLanguage.map { " · \($0) menu" } ?? ""
+                        let lang = scan.result.restaurantLanguage.map { " · \($0)" } ?? ""
                         let curr = scan.result.currency.map { " · \($0)" } ?? ""
-                        Text("\(scan.result.dishes.count) dishes read\(lang)\(curr)")
+                        Text(L10n.t(
+                            "\(scan.result.dishes.count) dishes read\(lang)\(curr)",
+                            ru: "Распознано позиций: \(scan.result.dishes.count)\(lang)\(curr)",
+                            ko: "인식된 메뉴 \(scan.result.dishes.count)개\(lang)\(curr)"
+                        ))
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -308,7 +316,7 @@ struct ScanDetailView: View {
 
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(dish.englishName)
+                                        Text(dish.displayName)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(Theme.textPrimary)
                                             .lineLimit(1)
@@ -396,7 +404,7 @@ struct ScanDetailView: View {
                 }
 
                 HStack(alignment: .firstTextBaseline) {
-                    Text(dish.englishName)
+                    Text(dish.displayName)
                         .font(.headline.weight(.bold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)

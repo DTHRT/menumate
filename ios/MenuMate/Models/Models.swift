@@ -137,7 +137,10 @@ enum MenuCategory: String, CaseIterable, Codable, Equatable, Hashable, Identifia
 
 struct Dish: Codable, Equatable, Hashable {
     let originalName: String
+    /// Canonical English name used for image catalog lookups and backend compatibility.
     let englishName: String
+    /// Optional localized display name in the user's UI language (when provided by backend).
+    let localizedName: String?
     let description: String
     let spice: Int
     let price: String
@@ -147,9 +150,19 @@ struct Dish: Codable, Equatable, Hashable {
     let category: String?
     let portion: String?
 
+    /// User-facing dish name: prefers `localizedName` when present, falling back to `englishName`
+    /// for older scans and English UI while keeping `englishName` separate for image lookup.
+    var displayName: String {
+        if let loc = localizedName?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            return loc
+        }
+        return englishName.isEmpty ? originalName : englishName
+    }
+
     enum CodingKeys: String, CodingKey {
         case originalName = "original_name"
         case englishName = "english_name"
+        case localizedName = "localized_name"
         case description
         case spice
         case price
@@ -160,9 +173,15 @@ struct Dish: Codable, Equatable, Hashable {
         case portion
     }
 
+    private enum AlternateKeys: String, CodingKey {
+        case displayName = "display_name"
+        case translatedName = "translated_name"
+    }
+
     init(
         originalName: String,
         englishName: String,
+        localizedName: String? = nil,
         description: String,
         spice: Int = 0,
         price: String = "",
@@ -174,6 +193,7 @@ struct Dish: Codable, Equatable, Hashable {
     ) {
         self.originalName = originalName
         self.englishName = englishName
+        self.localizedName = localizedName
         self.description = description
         self.spice = spice
         self.price = price
@@ -186,8 +206,12 @@ struct Dish: Codable, Equatable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try decoder.container(keyedBy: AlternateKeys.self)
         originalName = (try? c.decode(String.self, forKey: .originalName)) ?? ""
         englishName = (try? c.decode(String.self, forKey: .englishName)) ?? ""
+        localizedName = (try? c.decode(String.self, forKey: .localizedName))
+            ?? (try? alt.decode(String.self, forKey: .displayName))
+            ?? (try? alt.decode(String.self, forKey: .translatedName))
         description = (try? c.decode(String.self, forKey: .description)) ?? ""
         spice = (try? c.decode(Int.self, forKey: .spice)) ?? 0
         price = (try? c.decode(String.self, forKey: .price)) ?? ""

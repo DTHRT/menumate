@@ -48,7 +48,7 @@ struct DishDetailSheet: View {
 
                             VStack(alignment: .leading, spacing: 16) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(dish.englishName)
+                                    Text(dish.displayName)
                                         .font(.title2.weight(.heavy))
                                         .foregroundStyle(Theme.textPrimary)
 
@@ -252,7 +252,7 @@ private struct PortionPickerSheet: View {
                     Text(L10n.t("Choose portion size", ru: "Выберите размер порции", ko: "사이즈 선택"))
                         .font(.title3.weight(.heavy))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("\(dish.englishName) · \(dish.originalName)")
+                    Text("\(dish.displayName) · \(dish.originalName)")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)

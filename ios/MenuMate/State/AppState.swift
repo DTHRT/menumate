@@ -460,7 +460,7 @@ final class AppState {
 
             let flagged = result.dishes.filter { !$0.matchingAllergens(for: allergies).isEmpty }
             if !flagged.isEmpty {
-                let names = flagged.prefix(3).map(\.englishName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
+                let names = flagged.prefix(3).map(\.displayName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
                 let plural = flagged.count > 1 ? "es" : ""
                 await appendAssistantMessage(
                     ChatMessage(
@@ -518,9 +518,9 @@ final class AppState {
             ChatMessage(
                 role: .user,
                 text: L10n.t(
-                    "I'll order \(dish.englishName) (\(dish.originalName)). How do I order it here?",
-                    ru: "Закажу \(dish.englishName) (\(dish.originalName)). Как это правильно заказать?",
-                    ko: "\(dish.originalName) (\(dish.englishName)) 주문할게요. 여기서 어떻게 주문하면 될까요?"
+                    "I'll order \(dish.displayName) (\(dish.originalName)). How do I order it here?",
+                    ru: "Закажу \(dish.displayName) (\(dish.originalName)). Как это правильно заказать?",
+                    ko: "\(dish.originalName) (\(dish.displayName)) 주문할게요. 여기서 어떻게 주문하면 될까요?"
                 )
             )
         )

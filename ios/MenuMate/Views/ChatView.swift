@@ -1052,7 +1052,9 @@ struct ChatView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(isChecked ? "Deselect \(dish.englishName)" : "Select \(dish.englishName)")
+                            .accessibilityLabel(isChecked
+                                ? L10n.t("Deselect \(dish.displayName)", ru: "Снять выбор: \(dish.displayName)", ko: "\(dish.displayName) 선택 해제")
+                                : L10n.t("Select \(dish.displayName)", ru: "Выбрать: \(dish.displayName)", ko: "\(dish.displayName) 선택"))
 
                             Button {
                                 Haptics.light()
@@ -1070,7 +1072,7 @@ struct ChatView: View {
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(alignment: .firstTextBaseline) {
-                                            Text(dish.englishName)
+                                            Text(dish.displayName)
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(Theme.textPrimary)
                                                 .lineLimit(1)
@@ -1419,7 +1421,7 @@ private struct DishPicksCarouselView: View {
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(dish.englishName)
+                        Text(dish.displayName)
                             .font(.headline.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)

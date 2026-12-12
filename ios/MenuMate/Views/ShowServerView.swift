@@ -127,7 +127,7 @@ struct ShowServerView: View {
                     .multilineTextAlignment(.center)
             }
 
-            Text(dish.price.isEmpty ? dish.englishName : "\(dish.englishName) · \(dish.price)")
+            Text(dish.price.isEmpty ? dish.displayName : "\(dish.displayName) · \(dish.price)")
                 .font(.title3)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -181,7 +181,7 @@ struct ShowServerView: View {
                                             .background(Theme.greenSoft, in: Capsule())
                                     }
 
-                                    Text(item.dish.price.isEmpty ? item.dish.englishName : "\(item.dish.englishName) · \(item.dish.price)")
+                                    Text(item.dish.price.isEmpty ? item.dish.displayName : "\(item.dish.displayName) · \(item.dish.price)")
                                         .font(.subheadline)
                                         .foregroundStyle(Theme.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
