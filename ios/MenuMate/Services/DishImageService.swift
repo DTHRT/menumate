@@ -62,7 +62,37 @@ actor DishImageService {
             if let bestURL { return bestURL }
         }
 
+        // If missed local catalog (e.g. background generation just finished after scan), do a targeted live lookup.
+        if let fresh = await lookupRemoteDish(english: english, original: original, wikiTitle: wikiTitle) {
+            return fresh
+        }
+
         return nil
+    }
+
+    private func lookupRemoteDish(english: String, original: String, wikiTitle: String) async -> URL? {
+        let slug = normalizeSlug(english.isEmpty ? wikiTitle : english)
+        guard !slug.isEmpty,
+              let encodedSlug = slug.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(baseURL)/rest/v1/dish_images?select=slug,english_name,original_name,aliases,public_url&status=eq.ready&public_url=neq.&slug=eq.\(encodedSlug)&limit=1") else {
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !anonKey.isEmpty {
+            req.setValue(anonKey, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let decoded = try JSONDecoder().decode([CatalogRow].self, from: data)
+            guard let row = decoded.first, let pub = URL(string: row.publicUrl) else { return nil }
+            storeCatalog([row])
+            return pub
+        } catch {
+            return nil
+        }
     }
 
     private func ensureCatalogLoaded() async {
@@ -73,7 +103,7 @@ actor DishImageService {
         let baseURL = self.baseURL
         let anonKey = self.anonKey
         let task = Task<Void, Never> {
-            guard let url = URL(string: "\(baseURL)/rest/v1/dish_images?select=slug,english_name,original_name,aliases,public_url&limit=500") else {
+            guard let url = URL(string: "\(baseURL)/rest/v1/dish_images?select=slug,english_name,original_name,aliases,public_url&status=eq.ready&public_url=neq.&limit=500") else {
                 return
             }
             var req = URLRequest(url: url)

@@ -48,27 +48,31 @@ async function lookupInDb(
       .from("dish_images")
       .select("public_url")
       .eq("slug", slug)
+      .eq("status", "ready")
+      .neq("public_url", "")
       .maybeSingle();
     if (data?.public_url) return data.public_url;
   }
 
-  // Exact match on original_name (e.g. Korean/Japanese/Chinese menu text)
   const cleanOrig = original.replace(/\s*\(.*?\)/g, "").trim();
   if (cleanOrig) {
     const { data } = await sb
       .from("dish_images")
       .select("public_url")
       .ilike("original_name", cleanOrig)
+      .eq("status", "ready")
+      .neq("public_url", "")
       .limit(1)
       .maybeSingle();
     if (data?.public_url) return data.public_url;
   }
 
-  // Overlap match on aliases array (e.g. "Doenjang Stew" -> "doenjang-jjigae")
   const { data: aliasHits } = await sb
     .from("dish_images")
     .select("public_url")
     .overlaps("aliases", terms)
+    .eq("status", "ready")
+    .neq("public_url", "")
     .limit(1);
   if (aliasHits?.[0]?.public_url) return aliasHits[0].public_url;
 
@@ -102,7 +106,7 @@ async function generateAndCache(
         size: "1024x1024",
         quality: "medium",
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(55000),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -127,15 +131,20 @@ async function generateAndCache(
 
     const publicUrl = `${sbUrl}/storage/v1/object/public/dish-images/${storagePath}`;
     const aliases = candidateTerms(english, original, wikiTitle);
+    const now = new Date().toISOString();
 
     await sb.from("dish_images").upsert({
       slug,
       english_name: english || original,
       original_name: original,
+      description,
       aliases,
       storage_path: storagePath,
       public_url: publicUrl,
       style_version: "plate-v1",
+      status: "ready",
+      last_seen_at: now,
+      updated_at: now,
     });
 
     return publicUrl;
@@ -146,7 +155,7 @@ async function generateAndCache(
 
 /**
  * Resolves a unified studio plate photo for a dish:
- * 1. Matches against our Supabase `dish_images` DB first (slug, original_name, aliases).
+ * 1. Matches against our Supabase `dish_images` DB first (`status = 'ready'`).
  * 2. If unseen and `generateIfMissing` is true, generates once via OpenAI in our studio plate
  *    style, stores in Supabase Storage `dish-images`, and indexes in `public.dish_images`.
  * Never falls back to random Wikipedia/Wikimedia photos.
@@ -173,6 +182,69 @@ export function dishImage(
     );
   }
   return memCache.get(key)!;
+}
+
+/**
+ * Background worker invoked via `EdgeRuntime.waitUntil(...)` after every scan:
+ * ensures EVERY dish on the scanned menu is tracked in `public.dish_images` and
+ * generates missing studio plate photos in small parallel batches.
+ */
+// deno-lint-ignore no-explicit-any
+export async function generateMissingForDishes(dishes: any[], concurrency = 3): Promise<void> {
+  if (!Array.isArray(dishes) || dishes.length === 0) return;
+
+  const missing: { english: string; original: string; description: string }[] = [];
+  const seenSlugs = new Set<string>();
+
+  for (const d of dishes) {
+    const english = String(d?.english_name ?? "").trim();
+    const original = String(d?.original_name ?? "").trim();
+    const description = String(d?.description ?? "").trim();
+    const slug = normalizeSlug(english || original);
+    if (!slug || seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
+
+    const existing = await lookupInDb(english, original, "");
+    if (!existing) {
+      missing.push({ english, original, description });
+    }
+  }
+
+  for (let i = 0; i < missing.length; i += concurrency) {
+    const batch = missing.slice(i, i + concurrency);
+    await Promise.all(
+      batch.map((item) => generateAndCache(item.english, item.original, "", item.description)),
+    );
+  }
+}
+
+/**
+ * Drains up to `limit` pending rows in `public.dish_images` (ordered by most recently seen).
+ */
+export async function drainPendingImages(limit = 6): Promise<{ processed: number; ready: number }> {
+  const sb = getServiceClient();
+  if (!sb) return { processed: 0, ready: 0 };
+
+  const { data: pending } = await sb
+    .from("dish_images")
+    .select("slug, english_name, original_name, description")
+    .eq("status", "pending")
+    .order("last_seen_at", { ascending: false })
+    .limit(limit);
+
+  if (!pending || pending.length === 0) return { processed: 0, ready: 0 };
+
+  let ready = 0;
+  for (let i = 0; i < pending.length; i += 3) {
+    const batch = pending.slice(i, i + 3);
+    const urls = await Promise.all(
+      batch.map((row) =>
+        generateAndCache(row.english_name ?? "", row.original_name ?? "", "", row.description ?? "")
+      ),
+    );
+    ready += urls.filter(Boolean).length;
+  }
+  return { processed: pending.length, ready };
 }
 
 export const wikiImage = (english: string, original = "") => dishImage(english, original);
