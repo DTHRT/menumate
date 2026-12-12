@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
     ]);
 
     const facts = [
-      user_language ? `User's preferred app language: ${user_language}. Write reply and quick_replies in ${user_language} unless the user writes in another language.` : "",
+      user_language ? `User's preferred app language: ${user_language}. Always write reply, cheat-sheet headings, and quick_replies in ${user_language} (while keeping the restaurant's original dish name and native ordering phrase verbatim).` : "",
       `Current profile: ${profile ? JSON.stringify(profile) : "none yet"}`,
       `Recently ordered: ${JSON.stringify((orders ?? []).map((o) => o.english_name || o.dish_name))}`,
       context.dish ? `The user just chose to order: ${JSON.stringify(context.dish)} at a restaurant in ${context.country || "unknown country"} (menu language: ${context.language || "unknown"}).` : "",
@@ -109,7 +109,7 @@ Deno.serve(async (req) => {
     if (ai.ok) out = JSON.parse((await ai.json()).choices[0].message.content);
     else {
       console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
-      out = offlineReply(task, messages, context, profile);
+      out = offlineReply(task, messages, context, profile, user_language);
     }
 
     let saved = false;
