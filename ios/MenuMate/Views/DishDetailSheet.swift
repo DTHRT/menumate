@@ -5,10 +5,18 @@ struct DishDetailSheet: View {
     let mascot: MascotCharacter
     let allergies: [String]
     var diet: String? = nil
-    let onChoose: () -> Void
+    let onChoose: (Dish) -> Void
     let onServe: (Dish) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingAction: PortionAction?
+
+    private enum PortionAction: Identifiable {
+        case order
+        case serve
+
+        var id: Int { self == .order ? 1 : 2 }
+    }
 
     var body: some View {
         if let dish = selection.dish {
@@ -151,7 +159,11 @@ struct DishDetailSheet: View {
                         HStack(spacing: 10) {
                             Button {
                                 Haptics.light()
-                                onServe(dish)
+                                if dish.portionOptions.count >= 2 {
+                                    pendingAction = .serve
+                                } else {
+                                    onServe(dish)
+                                }
                             } label: {
                                 Label("Show", systemImage: "hand.raised.fill")
                                     .font(.headline)
@@ -162,7 +174,11 @@ struct DishDetailSheet: View {
 
                             Button {
                                 Haptics.success()
-                                onChoose()
+                                if dish.portionOptions.count >= 2 {
+                                    pendingAction = .order
+                                } else {
+                                    onChoose(dish)
+                                }
                             } label: {
                                 Text("I'll order this ✓")
                                     .font(.headline)
@@ -177,6 +193,167 @@ struct DishDetailSheet: View {
             }
             .ignoresSafeArea(edges: .top)
             .presentationDragIndicator(.visible)
+            .sheet(item: $pendingAction) { action in
+                PortionPickerSheet(
+                    dish: dish,
+                    language: selection.scan.result.restaurantLanguage,
+                    actionTitle: action == .serve ? "Show to server" : "Order this size ✓",
+                    onConfirm: { option in
+                        PortionPreferenceStore.record(option.canonicalKey)
+                        let resolved = dish.applyingPortion(option, language: selection.scan.result.restaurantLanguage)
+                        pendingAction = nil
+                        if action == .serve {
+                            onServe(resolved)
+                        } else {
+                            onChoose(resolved)
+                        }
+                    }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+        }
+    }
+}
+
+// MARK: - Portion / Size Picker Sheet
+
+private struct PortionPickerSheet: View {
+    let dish: Dish
+    let language: String?
+    let actionTitle: String
+    let onConfirm: (PortionOption) -> Void
+
+    @State private var selectedId: String = ""
+
+    private var options: [PortionOption] { dish.portionOptions }
+    private var preferredKey: String? { PortionPreferenceStore.preferredKey(among: options) }
+
+    var body: some View {
+        ZStack {
+            AmbientGreenBackdrop()
+
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Choose portion size")
+                        .font(.title3.weight(.heavy))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("\(dish.englishName) · \(dish.originalName)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                VStack(spacing: 10) {
+                    ForEach(options) { opt in
+                        let isSelected = opt.id == selectedId
+                        let isUsual = opt.canonicalKey == preferredKey
+                        Button {
+                            Haptics.selection()
+                            withAnimation(.snappy(duration: 0.2)) {
+                                selectedId = opt.id
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(isSelected ? Theme.green : Theme.textSecondary.opacity(0.45))
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(opt.label)
+                                            .font(.headline.weight(.bold))
+                                            .foregroundStyle(Theme.textPrimary)
+
+                                        let local = opt.localLabel(for: language)
+                                        if local != opt.label {
+                                            Text(local)
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(Theme.textSecondary)
+                                        }
+
+                                        if isUsual {
+                                            Text("Usual")
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(Theme.greenDark)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Theme.greenSoft, in: Capsule())
+                                                .overlay(Capsule().stroke(Theme.greenBorder, lineWidth: 1))
+                                        }
+                                    }
+
+                                    if let kcal = opt.kcal {
+                                        HStack(spacing: 6) {
+                                            Text("~\(kcal) kcal")
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(Theme.textSecondary)
+
+                                            if let delta = opt.kcalDelta, delta != 0 {
+                                                let sign = delta > 0 ? "+" : ""
+                                                Text("\(sign)\(delta) kcal")
+                                                    .font(.caption2.weight(.bold))
+                                                    .foregroundStyle(delta > 0 ? Color.orange : Theme.greenDark)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(
+                                                        (delta > 0 ? Color.orange.opacity(0.14) : Theme.greenSoft),
+                                                        in: Capsule()
+                                                    )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer()
+
+                                if !opt.price.isEmpty {
+                                    Text(opt.price)
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                isSelected ? Theme.greenSoft.opacity(0.85) : Color.white.opacity(0.82),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(isSelected ? Theme.green : Theme.border, lineWidth: isSelected ? 2 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    if let chosen = options.first(where: { $0.id == selectedId }) ?? options.first {
+                        Haptics.success()
+                        onConfirm(chosen)
+                    }
+                } label: {
+                    Text(actionTitle)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .mmProminentGlassButton()
+            }
+            .padding(20)
+        }
+        .onAppear {
+            if selectedId.isEmpty {
+                if let pref = preferredKey, let match = options.first(where: { $0.canonicalKey == pref }) {
+                    selectedId = match.id
+                } else {
+                    selectedId = options.first?.id ?? ""
+                }
+            }
         }
     }
 }

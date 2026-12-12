@@ -161,6 +161,196 @@ struct Dish: Codable, Equatable, Hashable {
         }
         return nil
     }
+
+    /// Parses multi-size price strings such as "Single 14,900 / Double 24,900",
+    /// "S 8,000 / M 10,000 / L 12,000", or "Regular 9,000 / Large 13,000".
+    var portionOptions: [PortionOption] {
+        PortionOption.parse(price: price, baseKcal: kcal)
+    }
+
+    func applyingPortion(_ option: PortionOption, language: String?) -> Dish {
+        let localTag = option.localLabel(for: language)
+        let newOriginal = localTag.isEmpty ? originalName : "\(originalName) (\(localTag))"
+        let newEnglish = "\(englishName) (\(option.label))"
+        return Dish(
+            originalName: newOriginal,
+            englishName: newEnglish,
+            description: description,
+            spice: spice,
+            price: option.price.isEmpty ? price : option.price,
+            allergens: allergens,
+            contains: contains,
+            kcal: option.kcal ?? kcal
+        )
+    }
+}
+
+// MARK: - Portion / Size Options & Preference Memory
+
+struct PortionOption: Identifiable, Equatable, Hashable {
+    let id: String
+    let canonicalKey: String
+    let label: String
+    let price: String
+    let kcal: Int?
+    let kcalDelta: Int?
+
+    func localLabel(for language: String?) -> String {
+        let lang = (language ?? "").lowercased()
+        if lang.contains("korean") {
+            switch canonicalKey {
+            case "single": return "싱글"
+            case "double": return "더블"
+            case "triple": return "트리플"
+            case "small": return "소"
+            case "medium": return "중"
+            case "large": return "대"
+            case "regular": return "보통"
+            case "half": return "하프"
+            case "full": return "풀"
+            default: return label
+            }
+        } else if lang.contains("japanese") {
+            switch canonicalKey {
+            case "single": return "シングル"
+            case "double": return "ダブル"
+            case "small": return "小"
+            case "medium": return "中"
+            case "large": return "大"
+            case "regular": return "並"
+            default: return label
+            }
+        } else if lang.contains("chinese") {
+            switch canonicalKey {
+            case "single": return "单人份"
+            case "double": return "双人份"
+            case "small": return "小份"
+            case "medium": return "中份"
+            case "large": return "大份"
+            case "regular": return "标准份"
+            default: return label
+            }
+        }
+        return label
+    }
+
+    static func parse(price: String, baseKcal: Int?) -> [PortionOption] {
+        let trimmed = price.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        let rawParts = trimmed
+            .components(separatedBy: CharacterSet(charactersIn: "/|"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard rawParts.count >= 2 else { return [] }
+
+        struct RawOpt {
+            let key: String
+            let label: String
+            let price: String
+            let multiplier: Double
+        }
+
+        var parsed: [RawOpt] = []
+        for part in rawParts {
+            guard let match = part.range(of: #"^([^\d₩$€¥£]+?)[\s:\-–]*([\d,\.]+\s*[₩$€¥£원]?)?$"#, options: .regularExpression) else {
+                continue
+            }
+            let full = String(part[match]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let tokens = full.split(maxSplits: 1, whereSeparator: { $0.isWhitespace || $0 == ":" })
+            guard let firstTok = tokens.first else { continue }
+            let rawLabel = String(firstTok).trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+            let rawPrice = tokens.count > 1 ? String(tokens[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            guard !rawLabel.isEmpty else { continue }
+
+            let (key, display, mult) = normalizeSize(rawLabel)
+            guard !key.isEmpty else { continue }
+            parsed.append(RawOpt(key: key, label: display, price: rawPrice, multiplier: mult))
+        }
+
+        guard parsed.count >= 2 else { return [] }
+
+        let baseMult = parsed[0].multiplier
+        let baseCal: Int? = baseKcal
+
+        return parsed.enumerated().map { idx, opt in
+            let estKcal: Int?
+            let delta: Int?
+            if let baseCal {
+                let ratio = baseMult > 0 ? (opt.multiplier / baseMult) : 1.0
+                let rawCal = Int((Double(baseCal) * ratio / 10.0).rounded() * 10.0)
+                estKcal = rawCal
+                delta = idx == 0 ? 0 : (rawCal - baseCal)
+            } else {
+                estKcal = nil
+                delta = nil
+            }
+            return PortionOption(
+                id: "\(opt.key)-\(idx)",
+                canonicalKey: opt.key,
+                label: opt.label,
+                price: opt.price,
+                kcal: estKcal,
+                kcalDelta: delta
+            )
+        }
+    }
+
+    private static func normalizeSize(_ raw: String) -> (String, String, Double) {
+        let lower = raw.lowercased()
+        switch lower {
+        case "single", "1인", "1인분", "싱글":
+            return ("single", "Single", 1.0)
+        case "double", "2인", "2인분", "더블":
+            return ("double", "Double", 1.8)
+        case "triple", "3인", "3인분", "트리플":
+            return ("triple", "Triple", 2.5)
+        case "s", "small", "소", "소자":
+            return ("small", "Small", 0.75)
+        case "m", "medium", "중", "중자":
+            return ("medium", "Medium", 1.0)
+        case "r", "reg", "regular", "보통":
+            return ("regular", "Regular", 1.0)
+        case "l", "large", "대", "대자", "곱빼기":
+            return ("large", "Large", 1.35)
+        case "xl", "extra", "특대":
+            return ("xl", "XL", 1.65)
+        case "half", "반", "반마리", "하프":
+            return ("half", "Half", 0.55)
+        case "full", "whole", "한마리", "풀":
+            return ("full", "Full", 1.0)
+        default:
+            return (lower, raw.capitalized, 1.0)
+        }
+    }
+}
+
+enum PortionPreferenceStore {
+    private static let storageKey = "mm_portion_pref_counts"
+
+    static func record(_ canonicalKey: String) {
+        var counts = loadCounts()
+        counts[canonicalKey, default: 0] += 1
+        UserDefaults.standard.set(counts, forKey: storageKey)
+    }
+
+    static func preferredKey(among options: [PortionOption]) -> String? {
+        let counts = loadCounts()
+        var bestKey: String?
+        var bestCount = 0
+        for opt in options {
+            let c = counts[opt.canonicalKey] ?? 0
+            if c > bestCount {
+                bestCount = c
+                bestKey = opt.canonicalKey
+            }
+        }
+        return bestKey
+    }
+
+    private static func loadCounts() -> [String: Int] {
+        (UserDefaults.standard.dictionary(forKey: storageKey) as? [String: Int]) ?? [:]
+    }
 }
 
 struct DishPick: Codable, Equatable, Hashable {

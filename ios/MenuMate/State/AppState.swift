@@ -425,8 +425,8 @@ final class AppState {
 
     // MARK: - Ordering a Dish
 
-    func chooseDish(from selection: DishSheetSelection) async {
-        guard let dish = selection.dish else { return }
+    func chooseDish(from selection: DishSheetSelection, resolvedDish: Dish? = nil) async {
+        guard let dish = resolvedDish ?? selection.dish else { return }
         dishSheet = nil
         selectedTab = .chat
 

@@ -60,6 +60,15 @@ Rules:
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
+    const body = await req.json();
+    // Autonomous server-side queue drainer (invoked by Supabase pg_cron via pg_net).
+    // Only processes `status = 'pending'` rows already inserted by our DB trigger and caps batch size.
+    if (body.action === "backfill_images") {
+      const limit = Math.min(6, Math.max(1, Number(body.limit) || 6));
+      const stats = await drainPendingImages(limit);
+      return json(stats);
+    }
+
     const authHeader = req.headers.get("Authorization") ?? "";
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: authHeader } },
@@ -67,12 +76,6 @@ Deno.serve(async (req) => {
     const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
     if (!user) return json({ error: "Not signed in" }, 401);
 
-    const body = await req.json();
-    if (body.action === "backfill_images") {
-      const limit = Math.min(20, Math.max(1, Number(body.limit) || 6));
-      const stats = await drainPendingImages(limit);
-      return json(stats);
-    }
     if (body.scan_id) {
       const { scan_id, request = "", exclude = [], message = "" } = body;
       const [{ data: old }, { data: profile }] = await Promise.all([

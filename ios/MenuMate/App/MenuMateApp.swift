@@ -54,8 +54,8 @@ struct RootTabView: View {
                 mascot: appState.selectedMascot,
                 allergies: appState.userAllergies,
                 diet: appState.profile?.diet,
-                onChoose: {
-                    Task { await appState.chooseDish(from: selection) }
+                onChoose: { chosenDish in
+                    Task { await appState.chooseDish(from: selection, resolvedDish: chosenDish) }
                 },
                 onServe: { dish in
                     appState.dishSheet = nil
