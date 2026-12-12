@@ -101,6 +101,9 @@ struct ChatView: View {
                     .animation(.easeOut(duration: 0.2), value: isNearBottom)
                 }
             }
+            .overlay(alignment: .top) {
+                TopProgressiveBlurOverlay()
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 composerBar
                     .padding(.horizontal, 14)
@@ -108,6 +111,7 @@ struct ChatView: View {
                     .padding(.bottom, 10)
             }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Button {
@@ -774,5 +778,56 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+/// Progressive Apple-style feathered blur + soft surface fade at the top of the chat
+/// so messages dissolve smoothly under the header with no hard translucent bar seam.
+private struct TopProgressiveBlurOverlay: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black.opacity(0.92), location: 0.52),
+                            .init(color: .black.opacity(0.45), location: 0.78),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            Rectangle()
+                .fill(.regularMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black.opacity(0.85), location: 0.42),
+                            .init(color: .clear, location: 0.78)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.surface.opacity(0.94), location: 0.0),
+                    .init(color: Theme.surface.opacity(0.76), location: 0.48),
+                    .init(color: Theme.surface.opacity(0.28), location: 0.78),
+                    .init(color: Theme.surface.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(height: 142)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 }
