@@ -28,14 +28,20 @@ struct MascotPickerView: View {
                         .accessibilityLabel("Close")
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
+                    .padding(.top, 22)
                 }
 
                 VStack(spacing: 6) {
-                    Text(isFirstLaunch ? "Choose your food buddy" : "Switch your food buddy")
+                    Text(isFirstLaunch
+                         ? L10n.t("Choose your food buddy", ru: "Выберите компаньона", ko: "푸드 버디를 선택하세요")
+                         : L10n.t("Switch your food buddy", ru: "Сменить компаньона", ko: "푸드 버디 변경"))
                         .font(.title2.weight(.heavy))
                         .foregroundStyle(Theme.greenDark)
-                    Text("They'll read menus, warn about allergies & celebrate every dish with you.")
+                    Text(L10n.t(
+                        "They'll read menus, warn about allergies & celebrate every dish with you.",
+                        ru: "Переведёт меню, предупредит об аллергенах и поможет выбрать блюдо.",
+                        ko: "메뉴 번역, 알레르기 경고, 맞춤 메뉴 추천까지 함께해요."
+                    ))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -91,7 +97,7 @@ struct MascotPickerView: View {
 
                 // All 5 companions selector strip
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("ALL 5 COMPANIONS")
+                    Text(L10n.t("ALL 5 COMPANIONS", ru: "ВСЕ 5 КОМПАНЬОНОВ", ko: "5명의 푸드 버디"))
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 24)
@@ -152,7 +158,9 @@ struct MascotPickerView: View {
                         dismiss()
                     }
                 } label: {
-                    Text(isFirstLaunch ? "Continue with \(selected.displayName) →" : "Switch to \(selected.displayName) ✓")
+                    Text(isFirstLaunch
+                         ? L10n.t("Continue with \(selected.displayName) →", ru: "Продолжить с \(selected.displayName) →", ko: "\(selected.displayName)와(과) 시작하기 →")
+                         : L10n.t("Switch to \(selected.displayName) ✓", ru: "Выбрать \(selected.displayName) ✓", ko: "\(selected.displayName)(으)로 변경 ✓"))
                         .font(.headline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)

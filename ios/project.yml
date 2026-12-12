@@ -25,6 +25,11 @@ targets:
       properties:
         CFBundleDisplayName: MenuMate
         CFBundleName: MenuMate
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - ru
+          - ko
         CFBundleShortVersionString: "1.0.0"
         CFBundleVersion: "1"
         UILaunchScreen:

@@ -22,6 +22,7 @@
 		9AA18BFA81B851B8AE68AC5C /* TasteProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542AD13E3F362D43160A9383 /* TasteProfileView.swift */; };
 		9AB2B1884340DFE268D55D72 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A19394B3D05DAF868D696E /* ChatView.swift */; };
 		A4F5917F9FAEEC8ACFD67F6A /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 510A102BD8668D43C4854FAF /* AppState.swift */; };
+		A90E718BB08B534435C2C30C /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7D7412BF0A04FA241015F3 /* Localization.swift */; };
 		BBB906053385158733E6695A /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 987D37ABA0368B67ADFBBDDA /* CameraPicker.swift */; };
 		D1546CEB49BEF643578E8742 /* MascotPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F830D61864A202FE65AB614F /* MascotPickerView.swift */; };
 		FC8069E4ADB41C4442D4AE7B /* ShowServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF64DA8A28349A23B78115D /* ShowServerView.swift */; };
@@ -48,6 +49,7 @@
 		BCCC394C60A357D774AAA622 /* DiaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryView.swift; sourceTree = "<group>"; };
 		D0C58B5E6BE59B50FDE8D1E7 /* sample-menu.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "sample-menu.jpg"; sourceTree = "<group>"; };
 		D239F95BBE47C8D79A710D2A /* DishImageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DishImageService.swift; sourceTree = "<group>"; };
+		DD7D7412BF0A04FA241015F3 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
 		F830D61864A202FE65AB614F /* MascotPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MascotPickerView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -137,6 +139,7 @@
 			children = (
 				D239F95BBE47C8D79A710D2A /* DishImageService.swift */,
 				1A5038B1F31EAC86EF87F0AF /* ImageUtils.swift */,
+				DD7D7412BF0A04FA241015F3 /* Localization.swift */,
 				22A96F8FE298B42301C75F7E /* SupabaseClient.swift */,
 			);
 			path = Services;
@@ -223,6 +226,7 @@
 				4D22F9E20868A3C03ACD4D46 /* DishImageService.swift in Sources */,
 				80EB36DB21BC7A59CB6E4545 /* ImageUtils.swift in Sources */,
 				3086ABDD00033ADACC2D0179 /* LiquidGlass.swift in Sources */,
+				A90E718BB08B534435C2C30C /* Localization.swift in Sources */,
 				D1546CEB49BEF643578E8742 /* MascotPickerView.swift in Sources */,
 				7DC73B250F17B1BDB7086A82 /* MascotView.swift in Sources */,
 				38145BA19522B5A2DB469455 /* MenuMateApp.swift in Sources */,

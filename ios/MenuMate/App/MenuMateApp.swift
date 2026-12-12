@@ -38,13 +38,13 @@ struct RootTabView: View {
 
             DiaryView(appState: appState)
                 .tabItem {
-                    Label("Diary", systemImage: "book.pages")
+                    Label(L10n.t("Diary", ru: "Дневник", ko: "일기"), systemImage: "book.pages")
                 }
                 .tag(AppTab.diary)
 
             TasteProfileView(appState: appState)
                 .tabItem {
-                    Label("Settings", systemImage: "gearshape")
+                    Label(L10n.t("Settings", ru: "Настройки", ko: "설정"), systemImage: "gearshape")
                 }
                 .tag(AppTab.taste)
         }

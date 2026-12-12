@@ -29,7 +29,7 @@ struct PeppersView: View {
     var body: some View {
         let clamped = max(0, min(3, level))
         if clamped == 0 {
-            Text("Mild")
+            Text(L10n.t("Mild", ru: "Не острое", ko: "순한맛"))
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
         } else {
@@ -74,13 +74,13 @@ struct DishPhotoView: View {
                         case .failure:
                             staticPlaceholder
                         case .empty:
-                            renderingLoader(label: "Loading photo…")
+                            renderingLoader(label: L10n.t("Loading photo…", ru: "Загружаем фото…", ko: "사진 불러오는 중…"))
                         @unknown default:
                             staticPlaceholder
                         }
                     }
                 } else if isRenderingPhoto {
-                    renderingLoader(label: "Rendering photo…")
+                    renderingLoader(label: L10n.t("Rendering photo…", ru: "Создаём фото…", ko: "사진 생성 중…"))
                 } else {
                     staticPlaceholder
                 }

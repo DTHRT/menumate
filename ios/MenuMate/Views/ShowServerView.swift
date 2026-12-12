@@ -19,7 +19,7 @@ struct ShowServerView: View {
             VStack(spacing: 24) {
                 Spacer()
 
-                Text("Turn your phone to the server")
+                Text(L10n.t("Turn your phone to the server", ru: "Покажите экран официанту", ko: "직원에게 화면을 보여주세요"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
 
@@ -48,7 +48,7 @@ struct ShowServerView: View {
 
                 Spacer()
 
-                Text("Tap anywhere to close")
+                Text(L10n.t("Tap anywhere to close", ru: "Нажмите в любом месте, чтобы закрыть", ko: "화면을 탭하여 닫기"))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(.bottom, 16)

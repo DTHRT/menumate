@@ -77,7 +77,8 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: "Not signed in" }, 401);
 
     if (body.scan_id) {
-      const { scan_id, request = "", exclude = [], message = "" } = body;
+      const { scan_id, request = "", exclude = [], message = "", user_language = "" } = body;
+      const langNote = user_language ? `Write intro, reasons, story, and people_say in ${user_language}.` : "";
       const [{ data: old }, { data: profile }] = await Promise.all([
         supabase.from("scans").select("image_path, result").eq("id", scan_id).maybeSingle(),
         supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
@@ -93,8 +94,8 @@ Deno.serve(async (req) => {
           response_format: { type: "json_object" },
           temperature: 0.25,
           messages: [
-            { role: "system", content: REPICK },
-            { role: "user", content: JSON.stringify({ request, user_message: String(message).slice(0, 300), exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
+            { role: "system", content: langNote ? `${REPICK}\n${langNote}` : REPICK },
+            { role: "user", content: JSON.stringify({ request, user_message: String(message).slice(0, 300), user_language, exclude, profile, menu: dishes.map((d: Record<string, unknown>, i: number) => ({ index: i, ...d })) }) },
           ],
         }),
       });
@@ -130,7 +131,10 @@ Deno.serve(async (req) => {
       return json({ scan_id: scan.id, result, intro });
     }
 
-    const { path, sample } = body;
+    const { path, sample, user_language = "" } = body;
+    const scanLangNote = user_language && user_language !== "English"
+      ? `\nIMPORTANT: Keep "english_name" in standard English (for image catalog matching), but write "description", "reason", "story", "people_say", and "ingredients" in ${user_language}.`
+      : "";
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
@@ -159,7 +163,7 @@ Deno.serve(async (req) => {
         response_format: { type: "json_object" },
         temperature: 0.25,
         messages: [
-          { role: "system", content: SYSTEM },
+          { role: "system", content: scanLangNote ? `${SYSTEM}${scanLangNote}` : SYSTEM },
           {
             role: "user",
             content: [

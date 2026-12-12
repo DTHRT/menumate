@@ -165,7 +165,7 @@ struct DishDetailSheet: View {
                                     onServe(dish)
                                 }
                             } label: {
-                                Label("Show", systemImage: "hand.raised.fill")
+                                Label(L10n.t("Show", ru: "Показать", ko: "보여주기"), systemImage: "hand.raised.fill")
                                     .font(.headline)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 8)
@@ -180,7 +180,7 @@ struct DishDetailSheet: View {
                                     onChoose(dish)
                                 }
                             } label: {
-                                Text("I'll order this ✓")
+                                Text(L10n.t("I'll order this ✓", ru: "Закажу это ✓", ko: "이걸로 주문할게요 ✓"))
                                     .font(.headline)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
@@ -197,7 +197,9 @@ struct DishDetailSheet: View {
                 PortionPickerSheet(
                     dish: dish,
                     language: selection.scan.result.restaurantLanguage,
-                    actionTitle: action == .serve ? "Show to server" : "Order this size ✓",
+                    actionTitle: action == .serve
+                        ? L10n.t("Show to server", ru: "Показать официанту", ko: "직원에게 보여주기")
+                        : L10n.t("Order this size ✓", ru: "Заказать этот размер ✓", ko: "이 사이즈로 주문 ✓"),
                     onConfirm: { option in
                         PortionPreferenceStore.record(option.canonicalKey)
                         let resolved = dish.applyingPortion(option, language: selection.scan.result.restaurantLanguage)
@@ -235,7 +237,7 @@ private struct PortionPickerSheet: View {
 
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Choose portion size")
+                    Text(L10n.t("Choose portion size", ru: "Выберите размер порции", ko: "사이즈 선택"))
                         .font(.title3.weight(.heavy))
                         .foregroundStyle(Theme.textPrimary)
                     Text("\(dish.englishName) · \(dish.originalName)")
@@ -273,7 +275,7 @@ private struct PortionPickerSheet: View {
                                         }
 
                                         if isUsual {
-                                            Text("Usual")
+                                            Text(L10n.t("Usual", ru: "Обычно", ko: "자주 선택"))
                                                 .font(.caption2.weight(.bold))
                                                 .foregroundStyle(Theme.greenDark)
                                                 .padding(.horizontal, 7)
