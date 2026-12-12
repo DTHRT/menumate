@@ -742,11 +742,15 @@ struct ChatView: View {
                 }
                 if !isOpen {
                     Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(90))
-                        withAnimation(.easeInOut(duration: 0.38)) {
+                        try? await Task.sleep(for: .milliseconds(60))
+                        withAnimation(.easeInOut(duration: 0.36)) {
                             scrollProxy.scrollTo("full-menu-\(messageId)", anchor: .top)
                         }
-                        try? await Task.sleep(for: .milliseconds(420))
+                        try? await Task.sleep(for: .milliseconds(220))
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("full-menu-\(messageId)", anchor: .top)
+                        }
+                        try? await Task.sleep(for: .milliseconds(280))
                         scheduleCompanionSettle(delayMs: 80)
                     }
                 }
@@ -775,7 +779,7 @@ struct ChatView: View {
 
             if isOpen {
                 Divider()
-                LazyVStack(spacing: 0) {
+                VStack(spacing: 0) {
                     ForEach(Array(scan.result.dishes.enumerated()), id: \.offset) { idx, dish in
                         let rank = scan.result.topPicks.firstIndex { $0.index == idx } ?? -1
                         let pick = rank >= 0 ? scan.result.topPicks[rank] : DishPick(index: idx)
