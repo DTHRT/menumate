@@ -525,6 +525,9 @@ enum MascotMood: String, Codable, Equatable {
     case think
     case warn
     case celebrate
+    case blink
+    case walk
+    case plane
 }
 
 enum ChatRole: String, Codable, Equatable {

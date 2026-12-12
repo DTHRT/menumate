@@ -14,17 +14,38 @@ struct ChatView: View {
     @State private var isNearBottom = true
     @State private var scrollTask: Task<Void, Never>?
     @State private var lastStreamScrollAt: Date = .distantPast
-    @State private var mascotWalkOffset: CGFloat = -96
-    @State private var mascotHopY: CGFloat = 0
-    @State private var mascotWaddle: Double = 0
+    @State private var companionHasArrived = false
+    @State private var companionTargetId: String?
+    @State private var companionX: CGFloat = -84
+    @State private var companionY: CGFloat = 180
+    @State private var companionHopY: CGFloat = 0
+    @State private var companionPlaneAngle: Double = 0
+    @State private var companionMode: CompanionTravelMode = .standing
+    @State private var companionStandingMood: MascotMood = .happy
+    @State private var companionMoveTask: Task<Void, Never>?
     @FocusState private var isInputFocused: Bool
+
+    private enum CompanionTravelMode {
+        case standing
+        case walking
+        case flying
+    }
+
+    private var activeCompanionMood: MascotMood {
+        switch companionMode {
+        case .standing: return companionStandingMood
+        case .walking: return .walk
+        case .flying: return .plane
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                AmbientGreenBackdrop()
+            GeometryReader { stageGeo in
+                ZStack(alignment: .topLeading) {
+                    AmbientGreenBackdrop()
 
-                ScrollViewReader { proxy in
+                    ScrollViewReader { proxy in
                     ZStack(alignment: .bottomTrailing) {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
@@ -101,7 +122,28 @@ struct ChatView: View {
                             .accessibilityLabel("Scroll to latest message")
                         }
                     }
-                    .animation(.easeOut(duration: 0.2), value: isNearBottom)
+                        .animation(.easeOut(duration: 0.2), value: isNearBottom)
+                    }
+
+                    // ONE single living companion in the chat — stands & blinks, briskly walks on short scroll,
+                    // swoops in on a tiny airplane, lands, hops out & walks up when scrolled far!
+                    if companionHasArrived {
+                        MascotView(
+                            character: appState.selectedMascot,
+                            mood: activeCompanionMood,
+                            size: companionMode == .flying ? 86 : 60,
+                            animated: true,
+                            shape: .plain
+                        )
+                        .rotationEffect(.degrees(companionMode == .flying ? companionPlaneAngle : 0))
+                        .offset(x: companionX, y: companionY + companionHopY)
+                        .allowsHitTesting(false)
+                        .zIndex(5)
+                    }
+                }
+                .coordinateSpace(name: "chat-stage")
+                .onPreferenceChange(CompanionAnchorKey.self) { anchors in
+                    updateCompanionPosition(anchors: anchors, stageHeight: stageGeo.size.height)
                 }
             }
             .overlay(alignment: .top) {
@@ -121,8 +163,6 @@ struct ChatView: View {
                                     animated: true,
                                     shape: .plain
                                 )
-                                .rotationEffect(.degrees(mascotWaddle), anchor: .bottom)
-                                .offset(x: mascotWalkOffset, y: mascotHopY)
                                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 6, y: 2)
 
                                 HStack(spacing: 3) {
@@ -175,9 +215,6 @@ struct ChatView: View {
                     .padding(.bottom, 10)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear {
-                playMascotWalkIn()
-            }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -199,33 +236,115 @@ struct ChatView: View {
         }
     }
 
-    private func playMascotWalkIn() {
-        mascotWalkOffset = -96
-        mascotHopY = 0
-        mascotWaddle = -9
+    private func updateCompanionPosition(anchors: [CompanionAnchor], stageHeight: CGFloat) {
+        guard stageHeight > 180, !anchors.isEmpty else { return }
 
-        Task { @MainActor in
-            let steps: [(x: CGFloat, tilt: Double)] = [
-                (-64, 9),
-                (-32, -8),
-                (-8, 6),
-                (0, 0)
-            ]
-            for (idx, step) in steps.enumerated() {
-                withAnimation(.easeOut(duration: 0.10)) {
-                    mascotHopY = idx == steps.count - 1 ? -5 : -9
-                }
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
-                    mascotWalkOffset = step.x
-                    mascotWaddle = step.tilt
-                }
-                try? await Task.sleep(for: .milliseconds(105))
-                withAnimation(.spring(response: 0.20, dampingFraction: 0.62)) {
-                    mascotHopY = 0
-                }
-                try? await Task.sleep(for: .milliseconds(95))
+        let topBound: CGFloat = 104
+        let bottomBound: CGFloat = max(topBound + 40, stageHeight - 125)
+        let visible = anchors.filter { $0.minY >= topBound - 36 && $0.minY <= bottomBound + 24 }
+        guard !visible.isEmpty else { return }
+
+        let target: CompanionAnchor
+        if appState.busyLabel != nil, let busy = visible.first(where: { $0.id == "busy-indicator" }) {
+            target = busy
+        } else if isNearBottom, let latest = visible.max(by: { $0.minY < $1.minY }) {
+            target = latest
+        } else {
+            let focusY = stageHeight * 0.42
+            target = visible.min(by: { abs($0.minY - focusY) < abs($1.minY - focusY) }) ?? visible[0]
+        }
+
+        let clampedY = min(max(target.minY - 6, topBound), bottomBound - 36)
+
+        // First entrance: briskly walk in from left edge to greet the user
+        if !companionHasArrived {
+            companionHasArrived = true
+            companionTargetId = target.id
+            companionStandingMood = target.mood
+            companionY = clampedY
+            companionX = -76
+            companionMode = .walking
+
+            withAnimation(.spring(response: 0.52, dampingFraction: 0.80)) {
+                companionX = 10
             }
-            Haptics.light()
+            companionMoveTask?.cancel()
+            companionMoveTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                companionMode = .standing
+            }
+            return
+        }
+
+        // Same message moving while scrolling: stay smoothly aligned beside it
+        if target.id == companionTargetId {
+            companionStandingMood = target.mood
+            if companionMode != .flying {
+                if abs(clampedY - companionY) > 1.5 {
+                    companionY = clampedY
+                }
+                if companionX < 10 {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.80)) {
+                        companionX = 10
+                    }
+                }
+            }
+            return
+        }
+
+        // Switching to a new target message
+        let distance = abs(clampedY - companionY)
+        companionTargetId = target.id
+        companionStandingMood = target.mood
+        companionMoveTask?.cancel()
+
+        if distance > 240 {
+            // Far scroll -> swoop in on tiny airplane from left edge, land, hop out, and walk up!
+            companionMode = .flying
+            companionX = -98
+            companionY = max(topBound, clampedY - 26)
+            companionPlaneAngle = -14
+            companionHopY = 0
+
+            companionMoveTask = Task { @MainActor in
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                    companionX = -6
+                    companionY = clampedY
+                    companionPlaneAngle = 0
+                }
+                try? await Task.sleep(for: .milliseconds(360))
+                guard !Task.isCancelled else { return }
+
+                // Step / hop out of the plane & briskly walk into place
+                companionMode = .walking
+                withAnimation(.easeOut(duration: 0.11)) {
+                    companionHopY = -9
+                }
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.76)) {
+                    companionX = 10
+                }
+                try? await Task.sleep(for: .milliseconds(115))
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.20, dampingFraction: 0.65)) {
+                    companionHopY = 0
+                }
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled else { return }
+                companionMode = .standing
+            }
+        } else {
+            // Nearby message -> briskly walk/scurry over!
+            companionMode = .walking
+            companionMoveTask = Task { @MainActor in
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    companionX = 10
+                    companionY = clampedY
+                }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                companionMode = .standing
+            }
         }
     }
 
@@ -310,16 +429,24 @@ struct ChatView: View {
             let shownText = isStreaming ? appState.streamingText : (message.text ?? "")
 
             VStack(alignment: .leading, spacing: 12) {
-                // Assistant bubble row (indented with mascot)
+                // Assistant bubble row (single companion lane on the left — zero duplicated mascots!)
                 HStack(alignment: .top, spacing: 10) {
-                    MascotView(
-                        character: appState.selectedMascot,
-                        mood: mood,
-                        size: 56,
-                        animated: message.id == appState.messages.last?.id,
-                        shape: .plain
-                    )
-                    .padding(.top, 0)
+                    Color.clear
+                        .frame(width: 58, height: 1)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: CompanionAnchorKey.self,
+                                    value: [
+                                        CompanionAnchor(
+                                            id: message.id,
+                                            minY: geo.frame(in: .named("chat-stage")).minY,
+                                            mood: mood
+                                        )
+                                    ]
+                                )
+                            }
+                        )
 
                     VStack(alignment: .leading, spacing: 10) {
                         if !shownText.isEmpty || isStreaming {
@@ -542,13 +669,22 @@ struct ChatView: View {
 
     private func thinkingRow(_ label: String) -> some View {
         HStack(spacing: 10) {
-            MascotView(
-                character: appState.selectedMascot,
-                mood: .think,
-                size: 58,
-                animated: true,
-                shape: .plain
-            )
+            Color.clear
+                .frame(width: 58, height: 1)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: CompanionAnchorKey.self,
+                            value: [
+                                CompanionAnchor(
+                                    id: "busy-indicator",
+                                    minY: geo.frame(in: .named("chat-stage")).minY,
+                                    mood: .think
+                                )
+                            ]
+                        )
+                    }
+                )
             HStack(spacing: 8) {
                 ProgressView()
                     .tint(Theme.green)
@@ -901,5 +1037,20 @@ private struct TopProgressiveBlurOverlay: View {
         .frame(height: 158)
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Single Chat Companion Anchor Tracking
+
+private struct CompanionAnchor: Equatable {
+    let id: String
+    let minY: CGFloat
+    let mood: MascotMood
+}
+
+private struct CompanionAnchorKey: PreferenceKey {
+    static var defaultValue: [CompanionAnchor] = []
+    static func reduce(value: inout [CompanionAnchor], nextValue: () -> [CompanionAnchor]) {
+        value.append(contentsOf: nextValue())
     }
 }
