@@ -1,111 +1,141 @@
 import Foundation
 
-/// Mirrors `lib/wiki.ts`: returns a Wikipedia lead image only when the article describes a food/dish,
-/// otherwise falls back to a Wikimedia Commons bitmap search.
+/// Resolves unified studio plate-style dish photos from our Supabase `dish_images` catalog.
+/// Never falls back to random Wikipedia/Wikimedia images.
 actor DishImageService {
     static let shared = DishImageService()
 
-    private var cache: [String: URL?] = [:]
+    private struct CatalogRow: Decodable {
+        let slug: String
+        let englishName: String
+        let originalName: String
+        let aliases: [String]
+        let publicUrl: String
 
-    private let foodPattern = #/(?i)dish|food|soup|stew|cuisine|noodle|porridge|rice|pancake|dumpling|salad|bread|cake|dessert|drink|beverage|snack|sauce|curry|barbecue|kebab|sandwich|pasta|sushi|liquor|tea\b|coffee|wine|beer|spirit/#
-    private let badFilePattern = #/(?i)ingredient|logo|map|diagram|raw|living|market|sign|menu|\.svg|\.png/#
-    private let notDishPattern = #/(?i)paste|condiment|ingredient|species|genus|plant|animal|seasoning|spice\b|sauce/#
+        enum CodingKeys: String, CodingKey {
+            case slug
+            case englishName = "english_name"
+            case originalName = "original_name"
+            case aliases
+            case publicUrl = "public_url"
+        }
+    }
+
+    private var loadTask: Task<Void, Never>?
+    private var byKey: [String: URL] = [:]
+    private var rows: [CatalogRow] = []
+
+    private let baseURL: String
+    private let anonKey: String
+
+    init() {
+        let info = Bundle.main.infoDictionary
+        self.baseURL = (info?["SUPABASE_URL"] as? String) ?? "https://hzkvrnatlmacwyzegecv.supabase.co"
+        self.anonKey = (info?["SUPABASE_ANON_KEY"] as? String) ?? ""
+    }
 
     func imageURL(english: String, original: String = "", wikiTitle: String = "") async -> URL? {
-        let key = "\(english)|\(original)|\(wikiTitle)"
-        if let cached = cache[key] {
-            return cached
-        }
+        await ensureCatalogLoaded()
 
-        let candidates: [() async -> URL?] = [
-            { await self.wikiLead(title: english) },
-            { wikiTitle.isEmpty || wikiTitle == english ? nil : await self.wikiLead(title: wikiTitle) },
-            { await self.commonsSearch(query: "\(english) food") },
-            { original.isEmpty ? nil : await self.commonsSearch(query: original) }
-        ]
-
-        for attempt in candidates {
-            if let url = await attempt() {
-                cache[key] = url
-                return url
+        let candidates = candidateKeys(english: english, original: original, wikiTitle: wikiTitle)
+        for key in candidates {
+            if let hit = byKey[key] {
+                return hit
             }
         }
-        cache[key] = nil
+
+        // Token-based fallback against our own curated DB rows only (e.g. "Spicy Kimchi Stew" -> "kimchi-jjigae")
+        let engTokens = Set(normalizeSlug(english).split(separator: "-").map(String.init).filter { $0.count >= 3 })
+        if !engTokens.isEmpty {
+            var bestURL: URL?
+            var bestScore = 0
+            for row in rows {
+                let rowTokens = Set(row.slug.split(separator: "-").map(String.init))
+                let overlap = engTokens.intersection(rowTokens).count
+                if overlap >= 2 || (overlap == 1 && rowTokens.count == 1 && engTokens.contains(row.slug)) {
+                    if overlap > bestScore, let url = URL(string: row.publicUrl) {
+                        bestScore = overlap
+                        bestURL = url
+                    }
+                }
+            }
+            if let bestURL { return bestURL }
+        }
+
         return nil
+    }
+
+    private func ensureCatalogLoaded() async {
+        if let existing = loadTask {
+            await existing.value
+            return
+        }
+        let baseURL = self.baseURL
+        let anonKey = self.anonKey
+        let task = Task<Void, Never> {
+            guard let url = URL(string: "\(baseURL)/rest/v1/dish_images?select=slug,english_name,original_name,aliases,public_url&limit=500") else {
+                return
+            }
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !anonKey.isEmpty {
+                req.setValue(anonKey, forHTTPHeaderField: "apikey")
+                req.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+            }
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    await self.resetLoadTask()
+                    return
+                }
+                let decoded = try JSONDecoder().decode([CatalogRow].self, from: data)
+                await self.storeCatalog(decoded)
+            } catch {
+                await self.resetLoadTask()
+            }
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func resetLoadTask() {
+        loadTask = nil
+    }
+
+    private func storeCatalog(_ decoded: [CatalogRow]) {
+        rows = decoded
+        for row in decoded {
+            guard let pub = URL(string: row.publicUrl) else { continue }
+            let keys = [row.slug, row.englishName, row.originalName] + row.aliases
+            for k in keys {
+                let norm = clean(k)
+                if !norm.isEmpty { byKey[norm] = pub }
+                let slug = normalizeSlug(k)
+                if !slug.isEmpty { byKey[slug] = pub }
+            }
+        }
     }
 
     private func clean(_ s: String) -> String {
         s.replacingOccurrences(of: #"\s*\(.*?\)"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
     }
 
-    private func wikiLead(title: String) async -> URL? {
-        let slug = clean(title).replacingOccurrences(of: " ", with: "_")
-        guard !slug.isEmpty,
-              let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(encoded)") else {
-            return nil
-        }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            struct Summary: Decodable {
-                struct Thumb: Decodable { let source: String? }
-                let description: String?
-                let extract: String?
-                let thumbnail: Thumb?
-            }
-            let summary = try JSONDecoder().decode(Summary.self, from: data)
-            let desc = summary.description ?? ""
-            let about = "\(desc) \(String((summary.extract ?? "").prefix(200)))"
-            guard about.contains(foodPattern), !desc.contains(notDishPattern),
-                  let src = summary.thumbnail?.source,
-                  let thumbURL = URL(string: src) else {
-                return nil
-            }
-            return thumbURL
-        } catch {
-            return nil
-        }
+    private func normalizeSlug(_ s: String) -> String {
+        clean(s)
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 
-    private func commonsSearch(query: String) async -> URL? {
-        let cleaned = clean(query)
-        guard !cleaned.isEmpty,
-              let encoded = "\(cleaned) filetype:bitmap".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch=\(encoded)&prop=imageinfo&iiprop=url&iiurlwidth=400") else {
-            return nil
+    private func candidateKeys(english: String, original: String, wikiTitle: String) -> [String] {
+        var out: [String] = []
+        for s in [english, original, wikiTitle] {
+            let c = clean(s)
+            if !c.isEmpty { out.append(c) }
+            let sl = normalizeSlug(s)
+            if !sl.isEmpty { out.append(sl) }
         }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            struct CommonsResponse: Decodable {
-                struct Query: Decodable {
-                    struct Page: Decodable {
-                        struct ImageInfo: Decodable { let thumburl: String? }
-                        let title: String
-                        let index: Int?
-                        let imageinfo: [ImageInfo]?
-                    }
-                    let pages: [String: Page]?
-                }
-                let query: Query?
-            }
-            let decoded = try JSONDecoder().decode(CommonsResponse.self, from: data)
-            let pages = (decoded.query?.pages?.values.map { $0 } ?? [])
-                .sorted { ($0.index ?? 999) < ($1.index ?? 999) }
-            for page in pages {
-                if !page.title.contains(badFilePattern),
-                   let thumb = page.imageinfo?.first?.thumburl,
-                   let thumbURL = URL(string: thumb) {
-                    return thumbURL
-                }
-            }
-            return nil
-        } catch {
-            return nil
-        }
+        return out
     }
 }

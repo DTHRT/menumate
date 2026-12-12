@@ -27,7 +27,7 @@ export const SAMPLE = {
     "pork",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Korean_stew_dish_-_Kimchi-jjigae_Kimchi_Stew_2019_%2801%29.jpg/330px-Korean_stew_dish_-_Kimchi-jjigae_Kimchi_Stew_2019_%2801%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/kimchi-jjigae.jpg"
   },
   {
    "price": "8,500",
@@ -49,7 +49,7 @@ export const SAMPLE = {
    "people_say": "People love its earthy, savory, gently salty flavor; a mild favorite at almost every Korean meal.",
    "wiki_title": "Doenjang-jjigae",
    "contains": [],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Doenjang-jjigae.jpg/330px-Doenjang-jjigae.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/doenjang-jjigae.jpg"
   },
   {
    "price": "9,000",
@@ -75,7 +75,7 @@ export const SAMPLE = {
    "contains": [
     "seafood"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Sundubu-jjigae.jpg/330px-Sundubu-jjigae.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/sundubu-jjigae.jpg"
   },
   {
    "price": "15,000",
@@ -101,7 +101,7 @@ export const SAMPLE = {
     "beef",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Bulgogi_2.jpg/330px-Bulgogi_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/bulgogi.jpg"
   },
   {
    "price": "11,000",
@@ -153,7 +153,7 @@ export const SAMPLE = {
     "beef",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Dolsot-bibimbap.jpg/330px-Dolsot-bibimbap.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/jeyuk-bokkeum.jpg"
   },
   {
    "price": "10,000",
@@ -180,7 +180,7 @@ export const SAMPLE = {
     "beef",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Naengmyeon_%28cold_noodles%29.jpg/330px-Naengmyeon_%28cold_noodles%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/naengmyeon-mul-bibim.jpg"
   },
   {
    "price": "6,000",
@@ -206,7 +206,7 @@ export const SAMPLE = {
    "contains": [
     "seafood"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/Tteokbokki.JPG/330px-Tteokbokki.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/tteokbokki.jpg"
   },
   {
    "price": "4,500",
@@ -232,7 +232,7 @@ export const SAMPLE = {
    "contains": [
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Gimbap_%28pixabay%29.jpg/330px-Gimbap_%28pixabay%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/gimbap.jpg"
   },
   {
    "price": "16,000",
@@ -258,7 +258,7 @@ export const SAMPLE = {
    "contains": [
     "seafood"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Korean_pancake-Pajeon-05.jpg/330px-Korean_pancake-Pajeon-05.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/haemul-pajeon.jpg"
   },
   {
    "price": "17,000",
@@ -282,7 +282,7 @@ export const SAMPLE = {
     "chicken",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Samgye-tang_2.jpg/330px-Samgye-tang_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/samgyetang.jpg"
   },
   {
    "price": "14,000",
@@ -307,7 +307,7 @@ export const SAMPLE = {
     "beef",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a4/Galbitang_%EA%B0%88%EB%B9%84%ED%83%95_beeniru.jpg/330px-Galbitang_%EA%B0%88%EB%B9%84%ED%83%95_beeniru.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/galbitang.jpg"
   },
   {
    "price": "12,000",
@@ -333,7 +333,7 @@ export const SAMPLE = {
     "beef",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Polish_Korean_Cuisine_and_Culture_Exchanges_Gradmother%E2%80%99s_Recipes_05.jpg/330px-Polish_Korean_Cuisine_and_Culture_Exchanges_Gradmother%E2%80%99s_Recipes_05.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/japchae.jpg"
   },
   {
    "price": "14,000",
@@ -359,7 +359,7 @@ export const SAMPLE = {
     "chicken",
     "meat"
    ],
-   "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Korean_cuisine-Dakgalbi-01.jpg/330px-Korean_cuisine-Dakgalbi-01.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+   "image": "https://hzkvrnatlmacwyzegecv.supabase.co/storage/v1/object/public/dish-images/dishes/dak-galbi.jpg"
   }
  ]
 } as const;
