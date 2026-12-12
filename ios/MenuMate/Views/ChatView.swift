@@ -805,18 +805,25 @@ struct ChatView: View {
     }
 
     private func formattedSubtotal(scan: ScanPayload, quantities: [Int: Int]) -> String? {
-        var total = 0
-        var hasPrice = false
-        for (idx, qty) in quantities {
+        var total: Double = 0
+        var selectedCount = 0
+        for (idx, qty) in quantities where qty > 0 {
             guard idx >= 0 && idx < scan.result.dishes.count,
-                  let unit = scan.result.dishes[idx].numericPrice else { continue }
-            total += unit * qty
-            hasPrice = true
+                  let unit = scan.result.dishes[idx].numericPrice else {
+                // Never show a misleading partial sum when any selected item lacks a parseable price.
+                return nil
+            }
+            total += unit * Double(qty)
+            selectedCount += qty
         }
-        guard hasPrice, total > 0 else { return nil }
+        guard selectedCount > 0, total > 0 else { return nil }
+        let rounded = (total * 100).rounded() / 100
+        let hasFraction = abs(rounded.truncatingRemainder(dividingBy: 1)) > 0.001
         let nf = NumberFormatter()
         nf.numberStyle = .decimal
-        let formatted = nf.string(from: NSNumber(value: total)) ?? "\(total)"
+        nf.minimumFractionDigits = hasFraction ? 2 : 0
+        nf.maximumFractionDigits = hasFraction ? 2 : 0
+        let formatted = nf.string(from: NSNumber(value: rounded)) ?? "\(rounded)"
         if scan.result.currency?.uppercased() == "KRW" || scan.result.restaurantLanguage == "Korean" {
             return "\(formatted)원"
         }
@@ -1119,8 +1126,9 @@ struct ChatView: View {
                                         Image(systemName: "minus")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Theme.greenDark)
-                                            .frame(width: 24, height: 24)
+                                            .frame(width: 30, height: 30)
                                             .background(Theme.greenSoft, in: Circle())
+                                            .contentShape(Circle())
                                     }
                                     .buttonStyle(.plain)
 
@@ -1135,8 +1143,9 @@ struct ChatView: View {
                                         Image(systemName: "plus")
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(.white)
-                                            .frame(width: 24, height: 24)
+                                            .frame(width: 30, height: 30)
                                             .background(Theme.green, in: Circle())
+                                            .contentShape(Circle())
                                     }
                                     .buttonStyle(.plain)
                                 }

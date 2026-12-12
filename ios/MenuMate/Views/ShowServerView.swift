@@ -172,21 +172,19 @@ struct ShowServerView: View {
                                         .foregroundStyle(Theme.textPrimary)
                                         .fixedSize(horizontal: false, vertical: true)
 
-                                    HStack(spacing: 6) {
-                                        Text(item.dish.englishName)
-                                            .font(.subheadline)
-                                            .foregroundStyle(Theme.textSecondary)
-                                        if let portion = item.dish.portion, !portion.isEmpty {
-                                            Text("· \(portion)")
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundStyle(Theme.greenDark)
-                                        }
-                                        if !item.dish.price.isEmpty {
-                                            Text("· \(item.dish.price)")
-                                                .font(.subheadline)
-                                                .foregroundStyle(Theme.textSecondary)
-                                        }
+                                    if let portion = item.dish.portion, !portion.isEmpty {
+                                        Text(portion)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Theme.greenDark)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(Theme.greenSoft, in: Capsule())
                                     }
+
+                                    Text(item.dish.price.isEmpty ? item.dish.englishName : "\(item.dish.englishName) · \(item.dish.price)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(Theme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
 
                                 Spacer()

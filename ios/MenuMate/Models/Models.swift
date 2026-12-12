@@ -204,35 +204,79 @@ struct Dish: Codable, Equatable, Hashable {
         }
     }
 
+    private static func matchesKeyword(_ key: String, in text: String) -> Bool {
+        if key.allSatisfy({ $0.isASCII }) {
+            let escaped = NSRegularExpression.escapedPattern(for: key)
+            return text.range(of: "\\b\(escaped)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        return text.contains(key)
+    }
+
     /// Resolves the dish's display category — uses explicit backend `category` when present,
-    /// and cleanly classifies legacy saved scans by name/description keywords.
+    /// and cleanly classifies legacy saved scans by word-boundary keywords.
     var resolvedCategory: MenuCategory {
         if let explicit = MenuCategory.from(raw: category) {
             return explicit
         }
         let hay = "\(originalName) \(englishName) \(description)".lowercased()
-        let alcoholKeys = ["soju", "beer", "makgeolli", "cheongha", "hwayo", "jinro", "wine", "whiskey", "sake", "highball", "draft", "cocktail", "소주", "맥주", "막걸리", "청하", "화요", "생맥주", "주류"]
-        if alcoholKeys.contains(where: { hay.contains($0) }) { return .alcohol }
+        let alcoholKeys = ["soju", "beer", "makgeolli", "cheongha", "hwayo", "jinro", "wine", "whiskey", "sake", "highball", "draft beer", "cocktail", "소주", "맥주", "막걸리", "청하", "화요", "생맥주", "주류"]
+        if alcoholKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .alcohol }
 
-        let drinkKeys = ["cola", "coke", "sprite", "cider", "tonic", "juice", "tea", "coffee", "ade", "water", "soda", "soft drink", "음료", "콜라", "사이다", "토닉"]
-        if drinkKeys.contains(where: { hay.contains($0) }) { return .drinks }
+        let drinkKeys = ["cola", "coke", "sprite", "cider", "tonic", "tonic water", "juice", "tea", "iced tea", "green tea", "coffee", "lemonade", "water", "soda", "soft drink", "음료", "콜라", "사이다", "토닉"]
+        if drinkKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .drinks }
 
         let soupKeys = ["stew", "soup", "jjigae", "tang", "guk", "ramen", "찌개", "탕", "국", "라면"]
-        if soupKeys.contains(where: { hay.contains($0) }) { return .soups }
+        if soupKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .soups }
 
-        let dessertKeys = ["dessert", "ice cream", "bingsu", "cake", "pudding", "sweet", "빙수", "디저트"]
-        if dessertKeys.contains(where: { hay.contains($0) }) { return .desserts }
+        let dessertKeys = ["dessert", "ice cream", "bingsu", "cake", "pudding", "gelato", "tiramisu", "빙수", "디저트"]
+        if dessertKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .desserts }
 
-        let sideKeys = ["rice", "gimbap", "kimbap", "noodle", "naengmyeon", "nurungji", "pancake", "pajeon", "tteokbokki", "japchae", "공기밥", "냉면", "국수", "누룽지", "김밥", "떡볶이", "파전", "잡채"]
-        if sideKeys.contains(where: { hay.contains($0) }) { return .sides }
+        let sideKeys = ["steamed rice", "fried rice", "gimbap", "kimbap", "noodle", "noodles", "naengmyeon", "nurungji", "pancake", "pajeon", "tteokbokki", "japchae", "공기밥", "냉면", "국수", "누룽지", "김밥", "떡볶이", "파전", "잡채"]
+        if sideKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .sides }
 
         return .mains
     }
 
-    /// Parses numeric price for order subtotal estimation (e.g. "9,000원" -> 9000).
-    var numericPrice: Int? {
-        let digits = price.filter { $0.isNumber }
-        guard !digits.isEmpty, let val = Int(digits), val > 0 else { return nil }
+    /// Parses numeric price for order subtotal estimation while preserving decimals
+    /// (e.g. "9,000원" -> 9000.0, "$12.50" -> 12.5, "12,50€" -> 12.5).
+    /// Returns nil when missing, zero, or ambiguous (e.g. a price range like "10,000~15,000").
+    var numericPrice: Double? {
+        let trimmed = price.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let regex = try? NSRegularExpression(pattern: #"\d+(?:[.,]\d+)*"#) else { return nil }
+        let nsRange = NSRange(trimmed.startIndex..., in: trimmed)
+        let matches = regex.matches(in: trimmed, range: nsRange)
+        // Reject ambiguous multi-number price strings (e.g. "10,000~15,000" or "700g 29,400")
+        guard matches.count == 1, let r = Range(matches[0].range, in: trimmed) else { return nil }
+        var token = String(trimmed[r])
+
+        let dotCount = token.filter { $0 == "." }.count
+        let commaCount = token.filter { $0 == "," }.count
+        if dotCount > 0 && commaCount > 0 {
+            // Whichever separator appears last is the decimal separator.
+            if let lastDot = token.lastIndex(of: "."), let lastComma = token.lastIndex(of: ",") {
+                if lastDot > lastComma {
+                    token = token.replacingOccurrences(of: ",", with: "")
+                } else {
+                    token = token.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+                }
+            }
+        } else if commaCount == 1 {
+            let parts = token.split(separator: ",", omittingEmptySubsequences: false)
+            if parts.count == 2 && parts[1].count <= 2 {
+                // European decimal (e.g. "12,50")
+                token = "\(parts[0]).\(parts[1])"
+            } else {
+                // Thousands separator (e.g. "9,000")
+                token = token.replacingOccurrences(of: ",", with: "")
+            }
+        } else if commaCount > 1 {
+            token = token.replacingOccurrences(of: ",", with: "")
+        } else if dotCount > 1 {
+            token = token.replacingOccurrences(of: ".", with: "")
+        }
+
+        guard let val = Double(token), val > 0 else { return nil }
         return val
     }
 
