@@ -10,6 +10,10 @@ struct DiaryView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
+                        if loadFailed {
+                            loadFailedCard
+                        }
+
                         statsRow
 
                         orderedSection
@@ -21,7 +25,11 @@ struct DiaryView: View {
                     .padding(.bottom, 28)
                 }
                 .refreshable {
-                    await appState.loadDiary()
+                    if loadFailed {
+                        await appState.retryFailedLoad()
+                    } else {
+                        await appState.loadDiary()
+                    }
                 }
             }
             .navigationTitle(L10n.t("Food Diary", ru: "Дневник еды", ko: "푸드 일기"))
@@ -35,19 +43,99 @@ struct DiaryView: View {
         }
     }
 
+    private var loadFailed: Bool {
+        appState.stateLoadFailed || appState.diaryLoadFailed
+    }
+
+    /// True when there is nothing to show yet and we cannot honestly call the diary empty.
+    private var diaryUnknown: Bool {
+        appState.scans.isEmpty && appState.orders.isEmpty
+            && (loadFailed || appState.isLoadingDiary || appState.onboardingStep < 0)
+    }
+
+    private var loadFailedCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.orange)
+                .frame(width: 38, height: 38)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.t(
+                    "Couldn't load your diary. Check your connection and try again.",
+                    ru: "Не удалось загрузить дневник. Проверь соединение и попробуй ещё раз.",
+                    ko: "일기를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요."
+                ))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    Haptics.light()
+                    Task { await appState.retryFailedLoad() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if appState.isRetryingLoad {
+                            ProgressView().controlSize(.small).tint(.white)
+                        }
+                        Text(L10n.t("Try again", ru: "Повторить", ko: "다시 시도"))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Theme.green, in: Capsule())
+                }
+                .buttonStyle(BouncyButtonStyle())
+                .disabled(appState.isRetryingLoad)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private var unknownPlaceholder: some View {
+        HStack(spacing: 10) {
+            if !loadFailed {
+                ProgressView().controlSize(.small)
+            }
+            Text(loadFailed
+                 ? L10n.t("Not loaded.", ru: "Не загружено.", ko: "불러오지 못했어요.")
+                 : L10n.t("Loading…", ru: "Загружаем…", ko: "불러오는 중…"))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Theme.border, lineWidth: 1)
+        )
+    }
+
     private var statsRow: some View {
         HStack(spacing: 12) {
             statCard(
-                value: "\(appState.orders.count)",
+                value: diaryUnknown ? "–" : "\(appState.orders.count)",
                 label: L10n.t("Dishes ordered", ru: "Заказано блюд", ko: "주문한 메뉴"),
                 icon: "fork.knife"
             )
             statCard(
-                value: "\(appState.scans.count)",
+                value: diaryUnknown ? "–" : "\(appState.scans.count)",
                 label: L10n.t("Menus scanned", ru: "Отсканировано", ko: "스캔한 메뉴"),
                 icon: "doc.viewfinder"
             )
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func statCard(value: String, label: String, icon: String) -> some View {
@@ -66,12 +154,14 @@ struct DiaryView: View {
                 Text(label)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.88), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -84,7 +174,9 @@ struct DiaryView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader(title: L10n.t("Dishes You Ordered", ru: "Заказанные блюда", ko: "주문한 요리"), icon: "fork.knife")
 
-            if appState.orders.isEmpty {
+            if diaryUnknown {
+                unknownPlaceholder
+            } else if appState.orders.isEmpty {
                 HStack(spacing: 14) {
                     MascotView(character: appState.selectedMascot, mood: .happy, size: 56, animated: true, shape: .plain)
                     Text(L10n.t(
@@ -137,7 +229,9 @@ struct DiaryView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader(title: L10n.t("Menus You Scanned", ru: "Отсканированные меню", ko: "스캔한 메뉴판"), icon: "doc.viewfinder")
 
-            if appState.scans.isEmpty {
+            if diaryUnknown {
+                unknownPlaceholder
+            } else if appState.scans.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(L10n.t("No menus scanned yet.", ru: "Отсканированных меню пока нет.", ko: "아직 스캔한 메뉴판이 없어요."))
                         .font(.subheadline)
@@ -182,14 +276,16 @@ struct DiaryView: View {
 
                                     VStack(alignment: .leading, spacing: 4) {
                                         let lang = result.restaurantLanguage.map { " · \($0)" } ?? ""
+                                        let date = scan.formattedDate(locale: L10n.shared.language.locale)
                                         Text(L10n.t(
-                                            "\(scan.formattedDate) · \(result.dishes.count == 1 ? "1 dish" : "\(result.dishes.count) dishes")\(lang)",
-                                            ru: "\(scan.formattedDate) · \(result.dishes.count) \(Self.russianDishWord(result.dishes.count))\(lang)",
-                                            ko: "\(scan.formattedDate) · \(result.dishes.count)개 메뉴\(lang)"
+                                            "\(date) · \(result.dishes.count == 1 ? "1 dish" : "\(result.dishes.count) dishes")\(lang)",
+                                            ru: "\(date) · \(result.dishes.count) \(Self.russianDishWord(result.dishes.count))\(lang)",
+                                            ko: "\(date) · \(result.dishes.count)개 메뉴\(lang)"
                                         ))
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(Theme.textSecondary)
-                                            .lineLimit(1)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
 
                                         let pickNames = result.topPicks
                                             .compactMap { $0.index < result.dishes.count ? result.dishes[$0.index].displayName : nil }
@@ -261,6 +357,8 @@ struct ScanDetailView: View {
     let scan: ScanPayload
     @Bindable var appState: AppState
     @State private var orderedIndices: Set<Int> = []
+    @State private var savingIndices: Set<Int> = []
+    @State private var failedIndices: Set<Int> = []
 
     var body: some View {
         ScrollView {
@@ -342,6 +440,7 @@ struct ScanDetailView: View {
                         let rank = scan.result.topPicks.firstIndex { $0.index == idx } ?? -1
                         let pick = rank >= 0 ? scan.result.topPicks[rank] : DishPick(index: idx)
                         let hit = dish.matchingAllergens(for: appState.userAllergies)
+                        let dietWarn = dish.dietViolation(for: appState.profile?.diet)
 
                         Button {
                             Haptics.light()
@@ -387,8 +486,16 @@ struct ScanDetailView: View {
                                     .font(.caption)
                                     .foregroundStyle(Theme.textSecondary)
 
-                                    if !hit.isEmpty {
-                                        Label(hit.joined(separator: ", ").lowercased(), systemImage: "exclamationmark.triangle.fill")
+                                    if !hit.isEmpty || dietWarn != nil {
+                                        let allergenText = hit.isEmpty ? nil : L10n.t(
+                                            "Contains \(hit.joined(separator: ", ").lowercased())",
+                                            ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
+                                            ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                        )
+                                        Label(
+                                            [allergenText, dietWarn].compactMap { $0 }.joined(separator: " · "),
+                                            systemImage: "exclamationmark.triangle.fill"
+                                        )
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.red)
                                     } else if !dish.description.isEmpty {
@@ -418,6 +525,16 @@ struct ScanDetailView: View {
         .background(AmbientGreenBackdrop())
         .navigationTitle(L10n.t("Menu Results", ru: "Результаты меню", ko: "메뉴 분석 결과"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func orderButtonTitle(for index: Int) -> String {
+        if orderedIndices.contains(index) {
+            return L10n.t("Saved ✓", ru: "Сохранено ✓", ko: "저장됨 ✓")
+        }
+        if failedIndices.contains(index) {
+            return L10n.t("Not saved · retry", ru: "Не сохранено · повторить", ko: "저장 실패 · 다시 시도")
+        }
+        return L10n.t("I'll order this", ru: "Закажу это", ko: "이걸로 주문")
     }
 
     private func topPickCard(dish: Dish, pick: DishPick, rank: Int) -> some View {
@@ -478,25 +595,34 @@ struct ScanDetailView: View {
                             if dish.portionOptions.count >= 2 {
                                 appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
                             } else {
+                                guard !savingIndices.contains(pick.index) else { return }
+                                savingIndices.insert(pick.index)
+                                failedIndices.remove(pick.index)
                                 Task {
                                     if await appState.recordOrderQuick(scanId: scan.id, dish: dish) {
                                         orderedIndices.insert(pick.index)
+                                    } else {
+                                        Haptics.warning()
+                                        failedIndices.insert(pick.index)
                                     }
+                                    savingIndices.remove(pick.index)
                                 }
                             }
                         } label: {
-                            Text(orderedIndices.contains(pick.index) ? "Saved ✓" : "I ordered this")
+                            Text(orderButtonTitle(for: pick.index))
                                 .font(.caption.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
                                 .background(
-                                    orderedIndices.contains(pick.index) ? Theme.greenDark : Theme.green,
+                                    orderedIndices.contains(pick.index)
+                                        ? Theme.greenDark
+                                        : (failedIndices.contains(pick.index) ? Color.red : Theme.green),
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 )
                                 .foregroundStyle(.white)
                         }
                         .buttonStyle(BouncyButtonStyle())
-                        .disabled(orderedIndices.contains(pick.index))
+                        .disabled(orderedIndices.contains(pick.index) || savingIndices.contains(pick.index))
 
                         Button {
                             Haptics.light()

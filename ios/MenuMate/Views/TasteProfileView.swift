@@ -12,6 +12,10 @@ struct TasteProfileView: View {
     @State private var isSaving = false
     @State private var savedToast = false
     @State private var errorMessage: String?
+    @State private var confirmReset = false
+    /// Which user's form this is, and the server profile it was last filled from; unsaved edits survive tab switches.
+    @State private var syncedUserId: String?
+    @State private var syncedProfile: Profile?
 
     @State private var l10n = L10n.shared
 
@@ -187,7 +191,7 @@ struct TasteProfileView: View {
                                     diet = option
                                 }
                             } label: {
-                                Text(option)
+                                Text(dietLabel(for: option))
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(selected ? .white : Theme.textPrimary)
                                     .padding(.horizontal, 13)
@@ -195,6 +199,7 @@ struct TasteProfileView: View {
                                     .background(selected ? Theme.green : Color(.secondarySystemBackground), in: Capsule())
                             }
                             .buttonStyle(BouncyButtonStyle(scale: 0.94))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,9 +257,43 @@ struct TasteProfileView: View {
                     Label(L10n.t("Extra Notes", ru: "Заметки", ko: "추가 메모"), systemImage: "note.text")
                 }
 
+                if appState.stateLoadFailed {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(
+                                L10n.t(
+                                    "Couldn't load your saved profile, so it can't be edited right now.",
+                                    ru: "Не удалось загрузить сохранённый профиль, поэтому сейчас его нельзя изменить.",
+                                    ko: "저장된 프로필을 불러오지 못해 지금은 수정할 수 없어요."
+                                ),
+                                systemImage: "wifi.exclamationmark"
+                            )
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                            Button {
+                                Haptics.light()
+                                Task { await appState.retryFailedLoad() }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if appState.isRetryingLoad {
+                                        ProgressView().controlSize(.small)
+                                    }
+                                    Text(L10n.t("Try again", ru: "Повторить", ko: "다시 시도"))
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                            }
+                            .disabled(appState.isRetryingLoad)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
                 if let errorMessage {
                     Section {
-                        Text(errorMessage)
+                        Label(
+                            L10n.t("Not saved: ", ru: "Не сохранено: ", ko: "저장하지 못했어요: ") + errorMessage,
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
@@ -279,8 +318,8 @@ struct TasteProfileView: View {
                         .padding(.vertical, 6)
                         .foregroundStyle(.white)
                     }
-                    .listRowBackground(savedToast ? Theme.greenDark : Theme.green)
-                    .disabled(isSaving)
+                    .listRowBackground(savedToast ? Theme.greenDark : (canSave ? Theme.green : Theme.green.opacity(0.4)))
+                    .disabled(isSaving || !canSave)
                 }
 
                 Section(L10n.t("Account", ru: "Аккаунт", ko: "계정")) {
@@ -313,11 +352,36 @@ struct TasteProfileView: View {
 
                     Button(role: .destructive) {
                         Haptics.warning()
-                        Task { await appState.signOutAndRestartGuest() }
+                        confirmReset = true
                     } label: {
                         Text(appState.isGuest
                              ? L10n.t("Reset guest session", ru: "Сбросить гостевую сессию", ko: "게스트 세션 초기화")
                              : L10n.t("Sign out", ru: "Выйти", ko: "로그아웃"))
+                    }
+                    .confirmationDialog(
+                        appState.isGuest
+                            ? L10n.t(
+                                "Reset guest session? Your taste profile, chat and diary will be erased and can't be restored.",
+                                ru: "Сбросить гостевую сессию? Профиль вкусов, чат и дневник будут удалены без возможности восстановления.",
+                                ko: "게스트 세션을 초기화할까요? 취향 프로필, 채팅, 일기가 삭제되며 복구할 수 없어요."
+                            )
+                            : L10n.t(
+                                "Sign out? Your data stays in your account.",
+                                ru: "Выйти? Данные останутся в аккаунте.",
+                                ko: "로그아웃할까요? 데이터는 계정에 그대로 남아요."
+                            ),
+                        isPresented: $confirmReset,
+                        titleVisibility: .visible
+                    ) {
+                        Button(
+                            appState.isGuest
+                                ? L10n.t("Erase and reset", ru: "Удалить и сбросить", ko: "삭제하고 초기화")
+                                : L10n.t("Sign out", ru: "Выйти", ko: "로그아웃"),
+                            role: .destructive
+                        ) {
+                            Task { await appState.signOutAndRestartGuest() }
+                        }
+                        Button(L10n.t("Cancel", ru: "Отмена", ko: "취소"), role: .cancel) {}
                     }
                 }
             }
@@ -328,7 +392,10 @@ struct TasteProfileView: View {
             .onChange(of: L10n.shared.language) { _, _ in
                 appState.refreshLocalizedChrome()
             }
-            .task(id: appState.profile) {
+            .onChange(of: appState.profile) { _, _ in
+                syncFromProfile()
+            }
+            .onChange(of: appState.session?.user.id) { _, _ in
                 syncFromProfile()
             }
             .onChange(of: appState.onboardingReview) { _, _ in
@@ -363,6 +430,24 @@ struct TasteProfileView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+    }
+
+    /// Saving over a profile we failed to load would silently wipe allergies, so it is blocked until the load succeeds.
+    private var canSave: Bool {
+        !appState.stateLoadFailed && appState.session != nil
+    }
+
+    private func dietLabel(for option: String) -> String {
+        switch option {
+        case "None": return L10n.t("None", ru: "Нет", ko: "없음")
+        case "Vegetarian": return L10n.t("Vegetarian", ru: "Вегетарианство", ko: "채식")
+        case "Vegan": return L10n.t("Vegan", ru: "Веганство", ko: "비건")
+        case "Pescatarian": return L10n.t("Pescatarian", ru: "Пескетарианство", ko: "페스코")
+        case "Halal": return L10n.t("Halal", ru: "Халяль", ko: "할랄")
+        case "No pork": return L10n.t("No pork", ru: "Без свинины", ko: "돼지고기 제외")
+        case "No beef": return L10n.t("No beef", ru: "Без говядины", ko: "소고기 제외")
+        default: return option
+        }
     }
 
     private func spiceLabel(for level: Int) -> String {
@@ -425,7 +510,25 @@ struct TasteProfileView: View {
     }
 
     private func syncFromProfile() {
-        guard let p = appState.onboardingReview ?? appState.profile else { return }
+        let userId = appState.session?.user.id
+        let userChanged = userId != syncedUserId
+        let effectiveProfile = appState.onboardingReview ?? appState.profile
+        guard userChanged || effectiveProfile != syncedProfile else { return }
+        syncedUserId = userId
+        syncedProfile = effectiveProfile
+        errorMessage = nil
+        guard let p = effectiveProfile else {
+            // A different user without a profile must not inherit the previous user's answers.
+            if userChanged {
+                spice = 1
+                allergiesText = ""
+                diet = "None"
+                favoritesText = ""
+                dislikesText = ""
+                notes = ""
+            }
+            return
+        }
         spice = p.spice
         allergiesText = p.allergies.joined(separator: ", ")
         diet = p.diet.lowercased() == "none" ? "None" : p.diet
@@ -452,6 +555,7 @@ struct TasteProfileView: View {
                 notes: notes
             )
             try await appState.saveProfile(updated)
+            syncedProfile = appState.profile
             allergiesText = parsedAllergies.joined(separator: ", ")
             favoritesText = parsedFavorites.joined(separator: ", ")
             dislikesText = parsedDislikes.joined(separator: ", ")

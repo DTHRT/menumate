@@ -33,6 +33,11 @@ final class AppState {
     var scans: [ScanRecord] = []
     var orders: [OrderRecord] = []
     var isLoadingDiary = false
+    /// The last diary fetch failed, so `scans` / `orders` may not reflect what is stored.
+    var diaryLoadFailed = false
+    /// Session or profile could not be loaded, so `profile == nil` does not mean "no profile yet".
+    var stateLoadFailed = false
+    var isRetryingLoad = false
 
     // Mascot selection (persisted in UserDefaults)
     private var savedMascot: MascotCharacter = {
@@ -281,6 +286,7 @@ final class AppState {
             self.session = sess
             self.profile = loadedProfile
             savedChats = []
+            self.stateLoadFailed = false
 
             if loadedProfile == nil {
                 self.onboardingStep = 0
@@ -295,7 +301,20 @@ final class AppState {
             await loadDiary()
         } catch {
             guard generation == chatGeneration else { return }
-            errorBanner = error.localizedDescription
+            self.stateLoadFailed = true
+            errorBanner = localizedServiceError(error)
+        }
+    }
+
+    /// Re-runs whichever load failed: the whole session/profile bootstrap, or just the diary.
+    func retryFailedLoad() async {
+        guard !isRetryingLoad else { return }
+        isRetryingLoad = true
+        defer { isRetryingLoad = false }
+        if stateLoadFailed {
+            await reloadSessionAndState()
+        } else if diaryLoadFailed {
+            await loadDiary()
         }
     }
 
@@ -981,18 +1000,16 @@ final class AppState {
                 return ScanRecord(id: record.id, createdAt: record.createdAt, result: verified.result)
             }
             self.orders = fetchedOrders
+            self.diaryLoadFailed = false
         } catch {
-            // Non-fatal
+            // Keep whatever was loaded before, but never present it as the full diary.
+            self.diaryLoadFailed = true
         }
     }
 
     // MARK: - Profile
 
     func saveProfile(_ updated: Profile) async throws {
-<<<<<<< ours
-        let generation = chatGeneration
-||||||| base
-=======
         guard busyLabel == nil || onboardingStep != 2 else {
             throw SupabaseError.serverError(L10n.t(
                 "Wait for the current save to finish.",
@@ -1000,7 +1017,7 @@ final class AppState {
                 ko: "현재 저장이 끝날 때까지 기다려 주세요."
             ))
         }
->>>>>>> theirs
+        let generation = chatGeneration
         let sess = try await client.ensureSession()
         var row = updated
         row.id = sess.user.id
@@ -1154,18 +1171,13 @@ final class AppState {
     }
 
     func signOutAndRestartGuest() async {
-<<<<<<< ours
-        resetAccountState()
-||||||| base
         let oldUserId = session?.user.id
-        clearPersistedChat(for: oldUserId)
-=======
-        let oldUserId = session?.user.id
-        clearPersistedChat(for: oldUserId)
         if let oldUserId { UserDefaults.standard.removeObject(forKey: onboardingStoreKey(for: oldUserId)) }
         onboardingReview = nil
         errorBanner = nil
->>>>>>> theirs
+        diaryLoadFailed = false
+        stateLoadFailed = false
+        resetAccountState()
         await client.signOut()
         await reloadSessionAndState()
     }

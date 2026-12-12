@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct MenuMateApp: App {
     @State private var appState = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -20,6 +21,10 @@ struct MenuMateApp: App {
             .preferredColorScheme(.light)
             .task {
                 await appState.bootstrapIfNeeded()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task { await appState.retryFailedLoad() }
             }
         }
     }

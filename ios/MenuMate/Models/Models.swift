@@ -313,7 +313,7 @@ struct Dish: Codable, Equatable, Hashable {
         }
     }
 
-    func dietViolation(for diet: String?) -> String? {
+    @MainActor func dietViolation(for diet: String?) -> String? {
         guard let rawDiet = diet?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines),
               !rawDiet.isEmpty, rawDiet != "none" else { return nil }
         let tags = Set((contains ?? []).map { $0.lowercased() })
@@ -323,19 +323,19 @@ struct Dish: Codable, Equatable, Hashable {
         let hasDairyOrEgg = tags.contains("dairy") || tags.contains("egg") || allg.contains("dairy") || allg.contains("eggs")
 
         if rawDiet.contains("vegan") && (hasMeat || hasSeafood || hasDairyOrEgg) {
-            return "Not vegan"
+            return L10n.t("Not vegan", ru: "Не веганское", ko: "비건 아님")
         }
         if (rawDiet.contains("vegetarian") || rawDiet.contains("veggie")) && (hasMeat || hasSeafood) {
-            return "Not vegetarian"
+            return L10n.t("Not vegetarian", ru: "Не вегетарианское", ko: "채식 아님")
         }
         if rawDiet.contains("pescatarian") && hasMeat {
-            return "Not pescatarian"
+            return L10n.t("Not pescatarian", ru: "Не пескетарианское", ko: "페스코 아님")
         }
         if (rawDiet.contains("halal") || rawDiet.contains("no pork") || rawDiet.contains("kosher")) && tags.contains("pork") {
-            return "Contains pork"
+            return L10n.t("Contains pork", ru: "Содержит свинину", ko: "돼지고기 포함")
         }
         if rawDiet.contains("no beef") && tags.contains("beef") {
-            return "Contains beef"
+            return L10n.t("Contains beef", ru: "Содержит говядину", ko: "소고기 포함")
         }
         return nil
     }
@@ -635,12 +635,13 @@ struct ScanRecord: Codable, Equatable, Identifiable {
         case result
     }
 
-    var formattedDate: String {
+    func formattedDate(locale: Locale = .current) -> String {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = iso.date(from: createdAt) ?? ISO8601DateFormatter().date(from: createdAt)
         guard let date else { return createdAt }
         let df = DateFormatter()
+        df.locale = locale
         df.dateStyle = .medium
         df.timeStyle = .short
         return df.string(from: date)

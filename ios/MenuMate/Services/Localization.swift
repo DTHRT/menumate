@@ -33,6 +33,12 @@ enum AppLanguage: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// App language combined with the device region, for dates shown inside localized UI.
+    var locale: Locale {
+        let region = Locale.current.region?.identifier
+        return Locale(identifier: region.map { "\(rawValue)_\($0)" } ?? rawValue)
+    }
+
     static var systemDefault: AppLanguage {
         let code = (Locale.preferredLanguages.first ?? "en").lowercased()
         if code.hasPrefix("ru") { return .ru }
