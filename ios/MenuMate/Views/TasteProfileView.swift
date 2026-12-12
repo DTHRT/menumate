@@ -291,7 +291,7 @@ struct TasteProfileView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AmbientGreenBackdrop())
-            .navigationTitle("My Taste")
+            .navigationTitle("Settings")
             .onAppear(perform: syncFromProfile)
             .task(id: appState.profile) {
                 syncFromProfile()
