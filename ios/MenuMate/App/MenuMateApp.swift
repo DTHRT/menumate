@@ -66,6 +66,7 @@ struct RootTabView: View {
                 mascot: appState.selectedMascot,
                 allergies: appState.userAllergies,
                 diet: appState.profile?.diet,
+                canOrder: appState.isScanVerified(selection.scan.id),
                 onChoose: { chosenDish in
                     Task { await appState.chooseDish(from: selection, resolvedDish: chosenDish) }
                 },

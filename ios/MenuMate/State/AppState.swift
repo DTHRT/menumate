@@ -89,6 +89,34 @@ final class AppState {
             UserDefaults.standard.set(data, forKey: ocrBlocksStorageKey)
         }
     }
+    private let verifiedScansStorageKey = "menumate-verified-scans-v1"
+
+    private var verifiedScanIds: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: verifiedScansStorageKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: verifiedScansStorageKey) }
+    }
+
+    func markScanVerified(_ scanId: String) {
+        guard !scanId.isEmpty else { return }
+        var ids = verifiedScanIds
+        ids.insert(scanId)
+        verifiedScanIds = ids
+    }
+
+    /// True only for scans created and verified on this device (via OCR grounding or the bundled sample menu).
+    /// Legacy scans saved before this update have no local OCR proof and are shown read-only in Diary.
+    func isScanVerified(_ scanId: String) -> Bool {
+        verifiedScanIds.contains(scanId) || ocrBlocksByScanId[scanId] != nil
+    }
+
+    private func unverifiedLegacyScanMessage() -> String {
+        L10n.t(
+            "This older scan wasn't verified against the menu photo, so it can't be used for a new order. Please retake the menu photo.",
+            ru: "Этот старый скан не проверен по тексту фото, поэтому его нельзя использовать для нового заказа. Сфотографируй меню заново.",
+            ko: "이 이전 스캔은 메뉴 사진 텍스트와 대조되지 않아 새 주문에 사용할 수 없어요. 메뉴판을 다시 찍어 주세요."
+        )
+    }
+
     private let hiddenScansStorageKey = "menumate-hidden-unreliable-scans-v1"
 
     private var hiddenUnreliableScanIds: Set<String> {
@@ -500,6 +528,9 @@ final class AppState {
                     if !cachedBlocks.isEmpty {
                         saveOCRBlocks(cachedBlocks, for: newScanId)
                     }
+                    if isScanVerified(scanId) || !cachedBlocks.isEmpty {
+                        markScanVerified(newScanId)
+                    }
                     let result = filteringUnsafePicks(repickGrounding.result)
                     chatContext.dish = nil
                     chatContext.scanId = newScanId
@@ -702,6 +733,7 @@ final class AppState {
             if !ocrBlocks.isEmpty {
                 saveOCRBlocks(ocrBlocks, for: scanId)
             }
+            markScanVerified(scanId)
 
             let result = filteringUnsafePicks(grounding.result)
 
@@ -778,6 +810,11 @@ final class AppState {
 
     func chooseDish(from selection: DishSheetSelection, resolvedDish: Dish? = nil) async {
         guard busyLabel == nil, let dish = resolvedDish ?? selection.dish else { return }
+        guard isScanVerified(selection.scan.id) else {
+            dishSheet = nil
+            errorBanner = unverifiedLegacyScanMessage()
+            return
+        }
         let generation = chatGeneration
         errorBanner = nil
         dishSheet = nil
@@ -859,6 +896,10 @@ final class AppState {
     }
 
     func recordOrderQuick(scanId: String, dish: Dish) async -> Bool {
+        guard isScanVerified(scanId) else {
+            errorBanner = unverifiedLegacyScanMessage()
+            return false
+        }
         do {
             try await client.insertOrder(scanId: scanId, dish: dish)
             await loadDiary()

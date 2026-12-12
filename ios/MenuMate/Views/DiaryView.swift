@@ -198,6 +198,15 @@ struct DiaryView: View {
                                             .foregroundStyle(Theme.textPrimary)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
+
+                                        if !appState.isScanVerified(scan.id) {
+                                            Label(
+                                                L10n.t("Not verified against photo", ru: "Не проверено по фото", ko: "사진 대조 미확인"),
+                                                systemImage: "exclamationmark.triangle.fill"
+                                            )
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                        }
                                     }
 
                                     Spacer(minLength: 8)
@@ -278,6 +287,29 @@ struct ScanDetailView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+
+                if !appState.isScanVerified(scan.id) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .padding(.top, 2)
+                        Text(L10n.t(
+                            "Older scan — dishes and prices were not verified against photo text, so ordering is disabled. Retake the menu photo to order.",
+                            ru: "Старый скан — блюда и цены не проверены по тексту фото, поэтому новый заказ отключён. Сфотографируй меню заново для заказа.",
+                            ko: "이전 스캔 — 메뉴 사진 텍스트와 대조되지 않아 주문이 비활성화되었어요. 주문하려면 메뉴판을 다시 찍어 주세요."
+                        ))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.textPrimary)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 16)
+                }
 
                 if !scan.result.topPicks.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -439,54 +471,56 @@ struct ScanDetailView: View {
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
 
-                HStack(spacing: 8) {
-                    Button {
-                        Haptics.success()
-                        if dish.portionOptions.count >= 2 {
-                            appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
-                        } else {
-                            Task {
-                                if await appState.recordOrderQuick(scanId: scan.id, dish: dish) {
-                                    orderedIndices.insert(pick.index)
+                if appState.isScanVerified(scan.id) {
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.success()
+                            if dish.portionOptions.count >= 2 {
+                                appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
+                            } else {
+                                Task {
+                                    if await appState.recordOrderQuick(scanId: scan.id, dish: dish) {
+                                        orderedIndices.insert(pick.index)
+                                    }
                                 }
                             }
+                        } label: {
+                            Text(orderedIndices.contains(pick.index) ? "Saved ✓" : "I ordered this")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(
+                                    orderedIndices.contains(pick.index) ? Theme.greenDark : Theme.green,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                                .foregroundStyle(.white)
                         }
-                    } label: {
-                        Text(orderedIndices.contains(pick.index) ? "Saved ✓" : "I ordered this")
-                            .font(.caption.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(
-                                orderedIndices.contains(pick.index) ? Theme.greenDark : Theme.green,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(BouncyButtonStyle())
-                    .disabled(orderedIndices.contains(pick.index))
+                        .buttonStyle(BouncyButtonStyle())
+                        .disabled(orderedIndices.contains(pick.index))
 
-                    Button {
-                        Haptics.light()
-                        if dish.portionOptions.count >= 2 {
-                            appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
-                        } else {
-                            appState.showServer = ShowServerSelection(
-                                dish: dish,
-                                language: scan.result.restaurantLanguage
-                            )
+                        Button {
+                            Haptics.light()
+                            if dish.portionOptions.count >= 2 {
+                                appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
+                            } else {
+                                appState.showServer = ShowServerSelection(
+                                    dish: dish,
+                                    language: scan.result.restaurantLanguage
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "hand.raised.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Theme.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                    } label: {
-                        Image(systemName: "hand.raised.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .buttonStyle(BouncyButtonStyle())
+                        .accessibilityLabel(L10n.t("Show to server", ru: "Показать официанту", ko: "직원에게 보여주기"))
                     }
-                    .buttonStyle(BouncyButtonStyle())
-                    .accessibilityLabel(L10n.t("Show to server", ru: "Показать официанту", ko: "직원에게 보여주기"))
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
             .padding(14)
         }

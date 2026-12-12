@@ -5,6 +5,7 @@ struct DishDetailSheet: View {
     let mascot: MascotCharacter
     let allergies: [String]
     var diet: String? = nil
+    var canOrder: Bool = true
     let onChoose: (Dish) -> Void
     let onServe: (Dish) -> Void
 
@@ -167,41 +168,60 @@ struct DishDetailSheet: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    GlassGroup(spacing: 10) {
-                        HStack(spacing: 10) {
-                            Button {
-                                Haptics.light()
-                                if dish.portionOptions.count >= 2 {
-                                    pendingAction = .serve
-                                } else {
-                                    onServe(dish)
+                    if canOrder {
+                        GlassGroup(spacing: 10) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    Haptics.light()
+                                    if dish.portionOptions.count >= 2 {
+                                        pendingAction = .serve
+                                    } else {
+                                        onServe(dish)
+                                    }
+                                } label: {
+                                    Label(L10n.t("Show", ru: "Показать", ko: "보여주기"), systemImage: "hand.raised.fill")
+                                        .font(.headline)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 8)
                                 }
-                            } label: {
-                                Label(L10n.t("Show", ru: "Показать", ko: "보여주기"), systemImage: "hand.raised.fill")
-                                    .font(.headline)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
-                            }
-                            .mmGlassButton()
+                                .mmGlassButton()
 
-                            Button {
-                                Haptics.success()
-                                if dish.portionOptions.count >= 2 {
-                                    pendingAction = .order
-                                } else {
-                                    onChoose(dish)
+                                Button {
+                                    Haptics.success()
+                                    if dish.portionOptions.count >= 2 {
+                                        pendingAction = .order
+                                    } else {
+                                        onChoose(dish)
+                                    }
+                                } label: {
+                                    Text(L10n.t("I'll order this ✓", ru: "Закажу это ✓", ko: "이걸로 주문할게요 ✓"))
+                                        .font(.headline)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8)
                                 }
-                            } label: {
-                                Text(L10n.t("I'll order this ✓", ru: "Закажу это ✓", ko: "이걸로 주문할게요 ✓"))
-                                    .font(.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
+                                .mmProminentGlassButton()
                             }
-                            .mmProminentGlassButton()
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    } else {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text(L10n.t(
+                                "Unverified older scan — retake the menu photo to order.",
+                                ru: "Старый непроверенный скан — сфотографируй меню заново для заказа.",
+                                ko: "미확인 이전 스캔 — 주문하려면 메뉴판을 다시 찍어 주세요."
+                            ))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
                     }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
             .ignoresSafeArea(edges: .top)
             .presentationDragIndicator(.visible)
