@@ -70,7 +70,7 @@ struct DishDetailSheet: View {
 
                                 if !selection.pick.reason.isEmpty {
                                     HStack(alignment: .top, spacing: 12) {
-                                        MascotView(character: mascot, mood: .celebrate, size: 46, animated: true)
+                                        MascotView(character: mascot, mood: .celebrate, size: 54, animated: true, shape: .plain)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text("WHY \(mascot.displayName.uppercased()) PICKED THIS")
                                                 .font(.caption2.weight(.bold))

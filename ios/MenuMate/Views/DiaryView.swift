@@ -86,7 +86,7 @@ struct DiaryView: View {
 
             if appState.orders.isEmpty {
                 HStack(spacing: 14) {
-                    MascotView(character: appState.selectedMascot, mood: .happy, size: 48, animated: true)
+                    MascotView(character: appState.selectedMascot, mood: .happy, size: 56, animated: true, shape: .plain)
                     Text("Nothing yet. Tap \"I'll order this\" on any dish and \(appState.selectedMascot.displayName) will remember your taste.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
@@ -238,7 +238,7 @@ struct ScanDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 12) {
-                    MascotView(character: appState.selectedMascot, mood: .celebrate, size: 46, animated: true)
+                    MascotView(character: appState.selectedMascot, mood: .celebrate, size: 54, animated: true, shape: .plain)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(appState.selectedMascot.displayName)'s top \(scan.result.topPicks.count) for you")
                             .font(.title3.weight(.bold))
