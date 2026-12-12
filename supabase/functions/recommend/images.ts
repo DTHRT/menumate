@@ -15,6 +15,61 @@ function getServiceClient() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+const QUALIFIER_TOKENS = new Set([
+  "house", "housemade", "homemade", "handmade", "chef", "chefs", "signature",
+  "special", "specialty", "original", "traditional", "authentic", "classic",
+  "famous", "premium", "select", "selected", "aged", "fresh", "extra", "addon",
+  "refill", "bonus", "set", "combo", "serving", "servings", "portion", "portions",
+  "plate", "bowl", "cup", "glass", "bottle", "draft", "can", "piece", "pieces",
+  "pcs", "pc", "single", "double", "triple", "half", "full", "large", "medium",
+  "small", "regular", "mini", "jumbo", "king", "xl", "xxl", "style", "recipe",
+  "by", "the", "of", "with", "in", "a", "an", "and", "or", "for", "our", "my",
+  "korean", "hanwoo", "domestic", "us", "usa", "prime", "grade", "percent",
+  "abv", "proof", "vol", "seasoned", "marinated", "la",
+]);
+
+const TOKEN_SYNONYMS: Record<string, string> = {
+  jjigae: "stew",
+  chigae: "stew",
+  jigae: "stew",
+  ramyeon: "ramen",
+  ramyun: "ramen",
+  topokki: "tteokbokki",
+  dukbokki: "tteokbokki",
+  samgyupsal: "samgyeopsal",
+  kalbi: "galbi",
+  naengmyun: "naengmyeon",
+  donkatsu: "tonkatsu",
+  gyoza: "dumpling",
+  mandu: "dumpling",
+  dumplings: "dumpling",
+  noodle: "noodles",
+  rib: "ribs",
+  wing: "wings",
+};
+
+const CANONICAL_FAMILIES: [RegExp, string][] = [
+  [/^(?:kimchi)-(?:stew|soup)$/, "kimchi-stew"],
+  [/^(?:doenjang|soybean-paste|fermented-soybean)-(?:stew|soup)$/, "doenjang-stew"],
+  [/^(?:sundubu|soondubu|soft-tofu)-(?:stew|soup)$/, "sundubu-stew"],
+  [/^(?:budae|army-base|army)-(?:stew|soup)$/, "budae-stew"],
+  [/^(?:grilled-)?pork-belly$/, "samgyeopsal"],
+  [/^(?:dwaeji|pork)-(?:galbi|ribs)$/, "pork-galbi"],
+  [/^(?:so|beef)-(?:short-)?(?:galbi|ribs)$/, "beef-galbi"],
+  [/^cold-(?:buckwheat-)?noodles$/, "naengmyeon"],
+  [/^spicy-cold-(?:buckwheat-)?noodles$/, "bibim-naengmyeon"],
+  [/^(?:steamed|white|plain)-rice$/, "steamed-rice"],
+  [/^(?:scorched|crispy)-rice$/, "nurungji"],
+];
+
+const DISH_TYPE_HEADS = new Set([
+  "stew", "soup", "noodles", "ramen", "rice", "pancake", "salad",
+  "dumpling", "galbi", "ribs", "belly", "samgyeopsal", "bulgogi",
+  "bibimbap", "tteokbokki", "tonkatsu", "curry", "pasta", "pizza",
+  "burger", "steak", "taco", "sushi", "sashimi", "cake", "tiramisu",
+  "beer", "soju", "wine", "makgeolli", "tea", "coffee", "espresso", "soda", "water",
+]);
+
 export function normalizeSlug(s: string): string {
   return s
     .replace(/\s*\(.*?\)/g, "")
@@ -23,12 +78,82 @@ export function normalizeSlug(s: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * Strips possessives ("Kim's", "Grandma's"), recipe/style/house qualifiers,
+ * and weights/sizes/counts/ABV so variants of the same dish share one
+ * canonical illustration key without merging distinct dishes.
+ */
+export function canonicalSlug(s: string): string {
+  if (!s) return "";
+  const cleaned = s
+    .replace(/\s*\(.*?\)/g, " ")
+    .replace(/\b[a-zA-Z]+(?:'s|’s)\b/g, " ")
+    .replace(/\b\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|oz|lb|lbs|cm|pcs|pc|ea|%)\b/gi, " ")
+    .replace(/\b\d+\s*[-~]\s*\d+\b/g, " ")
+    .replace(/\b\d+\b/g, " ")
+    .toLowerCase();
+
+  const rawTokens = cleaned.split(/[^a-z0-9]+/).filter(Boolean);
+  const filtered: string[] = [];
+  for (const tok of rawTokens) {
+    const mapped = TOKEN_SYNONYMS[tok] ?? tok;
+    if (QUALIFIER_TOKENS.has(mapped)) continue;
+    if (filtered[filtered.length - 1] !== mapped) filtered.push(mapped);
+  }
+  const joined = filtered.join("-");
+  if (!joined) return normalizeSlug(s);
+
+  for (const [pattern, family] of CANONICAL_FAMILIES) {
+    if (pattern.test(joined)) return family;
+  }
+  return joined;
+}
+
+export function cleanOriginalName(original: string): string {
+  return original
+    .replace(/\s*\(.*?\)/g, " ")
+    .replace(/\d+(?:\.\d+)?\s*(?:kg|g|ml|l|인분|잔|병|도|%)/gi, " ")
+    .replace(/(?:^|\s)(?:특선|원조|전통|수제|명품|최상급|선별|숙성|국내산|미국산|한우|한돈|고기추가|추가|곱배기)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function canonicalCoreTokens(s: string): Set<string> {
+  return new Set(canonicalSlug(s).split("-").filter((t) => t.length >= 2));
+}
+
+function isCompatibleDishFamily(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  let overlap = 0;
+  for (const t of a) if (b.has(t)) overlap++;
+  if (overlap === 0) return false;
+
+  // Never cross distinct dish-type heads (e.g. kimchi-stew vs kimchi-fried-rice).
+  const headsA = [...a].filter((t) => DISH_TYPE_HEADS.has(t));
+  const headsB = [...b].filter((t) => DISH_TYPE_HEADS.has(t));
+  if (headsA.length > 0 && headsB.length > 0 && !headsA.some((h) => headsB.includes(h))) {
+    return false;
+  }
+
+  const smaller = Math.min(a.size, b.size);
+  const union = a.size + b.size - overlap;
+  // Exact subset of the canonical dish name (e.g. "kimchi-stew" inside "pork-kimchi-stew")
+  if (smaller >= 2 && overlap === smaller) return true;
+  // Single-word iconic dish (e.g. "bibimbap" inside "dolsot-bibimbap", "soju" inside "distilled-soju")
+  if (smaller === 1 && overlap === 1 && (headsA.length > 0 || headsB.length > 0)) return true;
+  // High Jaccard overlap for longer variant names
+  return overlap >= 2 && overlap / union >= 0.66;
+}
+
 function candidateTerms(english: string, original: string, wikiTitle: string): string[] {
   const raw = [english, original, wikiTitle]
     .map((s) => s.replace(/\s*\(.*?\)/g, "").trim().toLowerCase())
     .filter(Boolean);
+  const cleanOrig = cleanOriginalName(original);
   const slugs = [english, wikiTitle].map(normalizeSlug).filter(Boolean);
-  return [...new Set([...raw, ...slugs])];
+  const canonicals = [english, wikiTitle].map(canonicalSlug).filter(Boolean);
+  return [...new Set([...raw, ...(cleanOrig ? [cleanOrig] : []), ...slugs, ...canonicals])];
 }
 
 async function lookupInDb(
@@ -42,19 +167,25 @@ async function lookupInDb(
   const terms = candidateTerms(english, original, wikiTitle);
   if (terms.length === 0) return null;
 
-  const slug = normalizeSlug(english || wikiTitle);
-  if (slug) {
+  const exactSlug = normalizeSlug(english || wikiTitle);
+  const canonSlug = canonicalSlug(english || wikiTitle);
+  const lookupSlugs = [...new Set([exactSlug, canonSlug].filter(Boolean))];
+
+  if (lookupSlugs.length > 0) {
     const { data } = await sb
       .from("dish_images")
-      .select("public_url")
-      .eq("slug", slug)
+      .select("slug, public_url")
+      .in("slug", lookupSlugs)
       .eq("status", "ready")
       .neq("public_url", "")
-      .maybeSingle();
-    if (data?.public_url) return data.public_url;
+      .limit(2);
+    if (data && data.length > 0) {
+      const exactHit = data.find((r) => r.slug === exactSlug) ?? data[0];
+      if (exactHit?.public_url) return exactHit.public_url;
+    }
   }
 
-  const cleanOrig = original.replace(/\s*\(.*?\)/g, "").trim();
+  const cleanOrig = cleanOriginalName(original);
   if (cleanOrig) {
     const { data } = await sb
       .from("dish_images")
@@ -76,6 +207,34 @@ async function lookupInDb(
     .limit(1);
   if (aliasHits?.[0]?.public_url) return aliasHits[0].public_url;
 
+  // Variant-family fallback: share an existing ready studio illustration when
+  // the canonical dish family matches (e.g. "Kim's Kimchi Stew" -> "kimchi-stew").
+  const queryTokens = canonicalCoreTokens(english || wikiTitle);
+  if (queryTokens.size > 0) {
+    const { data: readyRows } = await sb
+      .from("dish_images")
+      .select("slug, english_name, public_url")
+      .eq("status", "ready")
+      .neq("public_url", "")
+      .limit(500);
+    if (readyRows && readyRows.length > 0) {
+      let bestUrl: string | null = null;
+      let bestScore = 0;
+      for (const row of readyRows) {
+        const rowTokens = canonicalCoreTokens(row.english_name || row.slug);
+        if (!isCompatibleDishFamily(queryTokens, rowTokens)) continue;
+        let overlap = 0;
+        for (const t of queryTokens) if (rowTokens.has(t)) overlap++;
+        const score = overlap / (queryTokens.size + rowTokens.size - overlap);
+        if (score > bestScore && row.public_url) {
+          bestScore = score;
+          bestUrl = row.public_url;
+        }
+      }
+      if (bestUrl) return bestUrl;
+    }
+  }
+
   return null;
 }
 
@@ -85,12 +244,15 @@ async function generateAndCache(
   wikiTitle: string,
   description: string,
 ): Promise<string | null> {
+  const existing = await lookupInDb(english, original, wikiTitle);
+  if (existing) return existing;
+
   const openaiKey = Deno.env.get("OPENAI_API_KEY");
   const sb = getServiceClient();
   const sbUrl = Deno.env.get("SUPABASE_URL");
   if (!openaiKey || !sb || !sbUrl) return null;
 
-  const slug = normalizeSlug(english || wikiTitle || original);
+  const slug = canonicalSlug(english || wikiTitle || original) || normalizeSlug(english || wikiTitle || original);
   if (!slug) return null;
 
   try {
@@ -200,7 +362,7 @@ export async function generateMissingForDishes(dishes: any[], concurrency = 5): 
     const english = String(d?.english_name ?? "").trim();
     const original = String(d?.original_name ?? "").trim();
     const description = String(d?.description ?? "").trim();
-    const slug = normalizeSlug(english || original);
+    const slug = canonicalSlug(english || original) || normalizeSlug(english || original);
     if (!slug || seenSlugs.has(slug)) continue;
     seenSlugs.add(slug);
 
@@ -221,6 +383,7 @@ export async function generateMissingForDishes(dishes: any[], concurrency = 5): 
 /**
  * Drains up to `limit` pending rows in `public.dish_images` (ordered by most recently seen).
  * Atomically marks claimed rows as `generating` to prevent duplicate work across cron ticks,
+ * reuses any existing ready canonical illustration before calling OpenAI,
  * and recovers any rows stuck in `generating` for >3 minutes.
  */
 export async function drainPendingImages(limit = 6): Promise<{ processed: number; ready: number }> {
@@ -255,13 +418,31 @@ export async function drainPendingImages(limit = 6): Promise<{ processed: number
     const batch = pending.slice(i, i + 3);
     const results = await Promise.all(
       batch.map(async (row) => {
-        const url = await generateAndCache(
-          row.english_name ?? "",
-          row.original_name ?? "",
-          "",
-          row.description ?? "",
-        );
-        if (!url) {
+        const eng = row.english_name ?? "";
+        const orig = row.original_name ?? "";
+        const sharedUrl = await lookupInDb(eng, orig, "");
+        if (sharedUrl) {
+          await sb
+            .from("dish_images")
+            .update({
+              public_url: sharedUrl,
+              status: "ready",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("slug", row.slug);
+          return sharedUrl;
+        }
+        const url = await generateAndCache(eng, orig, "", row.description ?? "");
+        if (url && row.slug !== (canonicalSlug(eng || orig) || normalizeSlug(eng || orig))) {
+          await sb
+            .from("dish_images")
+            .update({
+              public_url: url,
+              status: "ready",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("slug", row.slug);
+        } else if (!url) {
           await sb
             .from("dish_images")
             .update({ status: "pending", updated_at: new Date().toISOString() })
