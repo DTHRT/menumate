@@ -333,52 +333,53 @@ private struct PhotoGridCell: View {
     @State private var thumbnail: UIImage?
 
     var body: some View {
-        GeometryReader { geo in
-            let side = geo.size.width
-            ZStack {
-                Color(.secondarySystemFill)
-                if let thumbnail {
-                    Image(uiImage: thumbnail)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: side, height: side)
-                        .clipped()
+        Button {
+            Haptics.light()
+            onTap()
+        } label: {
+            GeometryReader { geo in
+                let side = geo.size.width
+                ZStack {
+                    Color(.secondarySystemFill)
+                    if let thumbnail {
+                        Image(uiImage: thumbnail)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: side, height: side)
+                            .clipped()
+                    }
+                    if isLoading {
+                        Color.black.opacity(0.35)
+                        ProgressView()
+                            .tint(.white)
+                    }
                 }
-                if isLoading {
-                    Color.black.opacity(0.35)
-                    ProgressView()
-                        .tint(.white)
-                }
-            }
-            .frame(width: side, height: side)
-            .clipped()
-            .contentShape(Rectangle())
-            .onTapGesture {
-                Haptics.light()
-                onTap()
-            }
-            .task(id: asset.localIdentifier) {
-                let scale = UIScreen.main.scale
-                let target = CGSize(width: max(side, 120) * scale, height: max(side, 120) * scale)
-                let options = PHImageRequestOptions()
-                options.deliveryMode = .opportunistic
-                options.resizeMode = .fast
-                options.isNetworkAccessAllowed = true
-                imageManager.requestImage(
-                    for: asset,
-                    targetSize: target,
-                    contentMode: .aspectFill,
-                    options: options
-                ) { img, _ in
-                    if let img {
-                        Task { @MainActor in
-                            self.thumbnail = img
+                .frame(width: side, height: side)
+                .clipped()
+                .task(id: asset.localIdentifier) {
+                    let scale = UIScreen.main.scale
+                    let target = CGSize(width: max(side, 120) * scale, height: max(side, 120) * scale)
+                    let options = PHImageRequestOptions()
+                    options.deliveryMode = .opportunistic
+                    options.resizeMode = .fast
+                    options.isNetworkAccessAllowed = true
+                    imageManager.requestImage(
+                        for: asset,
+                        targetSize: target,
+                        contentMode: .aspectFill,
+                        options: options
+                    ) { img, _ in
+                        if let img {
+                            Task { @MainActor in
+                                self.thumbnail = img
+                            }
                         }
                     }
                 }
             }
+            .aspectRatio(1, contentMode: .fit)
         }
-        .aspectRatio(1, contentMode: .fit)
+        .buttonStyle(.plain)
     }
 }
 
@@ -436,6 +437,7 @@ struct MenuPhotoAttachmentOverlay: View {
                 // Bottom Sheet Container (Telegram-style 3-column photo grid)
                 VStack(spacing: 0) {
                     sheetGrabberAndHeader
+                        .gesture(sheetDragGesture)
                     Divider().opacity(0.45)
 
                     ScrollView {
@@ -503,10 +505,10 @@ struct MenuPhotoAttachmentOverlay: View {
                 .shadow(color: .black.opacity(0.18), radius: 22, y: -4)
                 .offset(y: isSheetVisible ? max(0, dragOffset) : screenSize.height)
                 .opacity(isCameraFullScreen ? 0 : 1)
-                .gesture(sheetDragGesture)
+                .accessibilityAddTraits(.isModal)
 
                 // Hero-expanding Full-Screen Native Camera Overlay
-                if isCameraFullScreen || cameraTileFrame != .zero {
+                if isCameraFullScreen {
                     expandingCameraLayer(screenSize: screenSize, topInset: topInset, bottomInset: bottomInset)
                 }
             }
@@ -545,44 +547,44 @@ struct MenuPhotoAttachmentOverlay: View {
                 .frame(width: 38, height: 5)
                 .padding(.top, 9)
 
-            HStack {
-                Button {
-                    Haptics.light()
-                    dismissOverlay()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(Color(.secondarySystemFill), in: Circle())
-                }
-                .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
+            ZStack {
+                HStack {
+                    Button {
+                        Haptics.light()
+                        dismissOverlay()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .background(Color(.secondarySystemFill), in: Circle())
+                    }
+                    .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
 
-                Spacer()
+                    Spacer()
+
+                    Button {
+                        Haptics.medium()
+                        dismissOverlay {
+                            onSampleMenu()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(L10n.t("Sample", ru: "Пример", ko: "샘플"))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(Theme.greenDark)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.green.opacity(0.14), in: Capsule())
+                    }
+                    .accessibilityLabel(L10n.t("Try sample Korean menu", ru: "Попробовать пример корейского меню", ko: "샘플 한국 메뉴 체험"))
+                }
 
                 Text(L10n.t("Menu Photo", ru: "Фото меню", ko: "메뉴 사진"))
                     .font(.headline.weight(.semibold))
-
-                Spacer()
-
-                Button {
-                    Haptics.medium()
-                    dismissOverlay {
-                        onSampleMenu()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(L10n.t("Sample", ru: "Пример", ko: "샘플"))
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(Theme.greenDark)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.green.opacity(0.14), in: Capsule())
-                }
-                .accessibilityLabel(L10n.t("Try sample Korean menu", ru: "Попробовать пример корейского меню", ko: "샘플 한국 메뉴 체험"))
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
@@ -593,44 +595,43 @@ struct MenuPhotoAttachmentOverlay: View {
     // MARK: - Cell 0: Live Camera Tile
 
     private var liveCameraTile: some View {
-        ZStack {
-            if camera.isAvailable && camera.isAuthorized {
-                LiveCameraPreviewView(session: camera.session)
-            } else {
-                LinearGradient(
-                    colors: [Color(red: 0.11, green: 0.14, blue: 0.12), Color(red: 0.06, green: 0.08, blue: 0.07)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-
-            // Subtle dark scrim + centered native camera badge (just like Telegram)
-            Color.black.opacity(camera.isAvailable && camera.isAuthorized ? 0.16 : 0.05)
-
-            VStack(spacing: 6) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-
-                if !camera.isAvailable || !camera.isAuthorized {
-                    Text(L10n.t("Camera", ru: "Камера", ko: "카메라"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.88))
-                }
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipped()
-        .opacity(isCameraFullScreen ? 0 : 1)
-        .contentShape(Rectangle())
-        .onTapGesture {
+        Button {
             Haptics.medium()
             openFullScreenCamera()
+        } label: {
+            ZStack {
+                if camera.isAvailable && camera.isAuthorized {
+                    LiveCameraPreviewView(session: camera.session)
+                } else {
+                    LinearGradient(
+                        colors: [Color(red: 0.11, green: 0.14, blue: 0.12), Color(red: 0.06, green: 0.08, blue: 0.07)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+
+                // Subtle dark scrim + centered native camera badge (just like Telegram)
+                Color.black.opacity(camera.isAvailable && camera.isAuthorized ? 0.16 : 0.05)
+
+                VStack(spacing: 6) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+
+                    if !camera.isAvailable || !camera.isAuthorized {
+                        Text(L10n.t("Camera", ru: "Камера", ko: "카메라"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.88))
+                    }
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipped()
+            .opacity(isCameraFullScreen ? 0 : 1)
         }
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(.plain)
         .accessibilityLabel(L10n.t("Open live camera", ru: "Открыть камеру", ko: "카메라 열기"))
-        .accessibilityAddTraits(.isButton)
     }
 
     // MARK: - Full-Screen Morphing Camera Layer
@@ -827,6 +828,7 @@ struct MenuPhotoAttachmentOverlay: View {
             .frame(width: max(1, activeRect.width), height: max(1, activeRect.height))
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .position(x: activeRect.midX, y: activeRect.midY)
+            .accessibilityAddTraits(.isModal)
             .transition(
                 .asymmetric(
                     insertion: .scale(scale: 0.34, anchor: UnitPoint(
