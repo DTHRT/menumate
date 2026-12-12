@@ -65,7 +65,7 @@ struct RootTabView: View {
                     )
                 }
             )
-            .presentationDetents([.large])
+            .presentationDetents(appState.selectedTab == .chat ? [.fraction(0.86), .large] : [.large])
             .presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $appState.showServer) { selection in
