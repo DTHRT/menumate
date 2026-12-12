@@ -572,6 +572,8 @@ struct ScanResult: Codable, Equatable, Hashable {
     let country: String?
     let topPicks: [DishPick]
     let menuNotes: [String]?
+    let unreadable: Bool?
+    let unreadableReason: String?
 
     enum CodingKeys: String, CodingKey {
         case restaurantLanguage = "restaurant_language"
@@ -580,6 +582,8 @@ struct ScanResult: Codable, Equatable, Hashable {
         case country
         case topPicks = "top_picks"
         case menuNotes = "menu_notes"
+        case unreadable
+        case unreadableReason = "unreadable_reason"
     }
 
     init(from decoder: Decoder) throws {
@@ -590,6 +594,8 @@ struct ScanResult: Codable, Equatable, Hashable {
         country = try? c.decode(String.self, forKey: .country)
         topPicks = (try? c.decode([DishPick].self, forKey: .topPicks)) ?? []
         menuNotes = try? c.decode([String].self, forKey: .menuNotes)
+        unreadable = try? c.decode(Bool.self, forKey: .unreadable)
+        unreadableReason = try? c.decode(String.self, forKey: .unreadableReason)
     }
 
     init(
@@ -598,7 +604,9 @@ struct ScanResult: Codable, Equatable, Hashable {
         dishes: [Dish],
         country: String?,
         topPicks: [DishPick],
-        menuNotes: [String]? = nil
+        menuNotes: [String]? = nil,
+        unreadable: Bool? = nil,
+        unreadableReason: String? = nil
     ) {
         self.restaurantLanguage = restaurantLanguage
         self.currency = currency
@@ -606,6 +614,8 @@ struct ScanResult: Codable, Equatable, Hashable {
         self.country = country
         self.topPicks = topPicks
         self.menuNotes = menuNotes
+        self.unreadable = unreadable
+        self.unreadableReason = unreadableReason
     }
 }
 
@@ -828,12 +838,16 @@ struct RecommendFunctionResponse: Codable {
     let result: ScanResult?
     let intro: String?
     let error: String?
+    let unreadable: Bool?
+    let unreadableReason: String?
 
     enum CodingKeys: String, CodingKey {
         case scanId = "scan_id"
         case result
         case intro
         case error
+        case unreadable
+        case unreadableReason = "unreadable_reason"
     }
 }
 
