@@ -330,9 +330,12 @@ actor SupabaseClient {
         return decoded
     }
 
-    func invokeRecommend(path: String, sample: Bool) async throws -> RecommendFunctionResponse {
+    func invokeRecommend(path: String, sample: Bool, ocrLines: [String] = []) async throws -> RecommendFunctionResponse {
         let userLang = await MainActor.run { L10n.currentPromptLanguage() }
-        let payload: [String: Any] = ["path": path, "sample": sample, "user_language": userLang]
+        var payload: [String: Any] = ["path": path, "sample": sample, "user_language": userLang]
+        if !ocrLines.isEmpty {
+            payload["ocr_lines"] = Array(ocrLines.prefix(250))
+        }
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await request(
             path: "/functions/v1/recommend",

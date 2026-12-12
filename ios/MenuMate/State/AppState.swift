@@ -352,11 +352,12 @@ final class AppState {
                         message: text,
                         exclude: chatContext.shown ?? []
                     )
-                    guard let newScanId = rec.scanId, let result = rec.result else {
+                    guard let newScanId = rec.scanId, let rawRepickResult = rec.result else {
                         throw SupabaseError.serverError(
                             L10n.t("Could not pick new dishes.", ru: "Не удалось подобрать другие блюда.", ko: "다른 요리를 고르지 못했습니다.")
                         )
                     }
+                    let result = filteringUnsafePicks(rawRepickResult)
                     chatContext.dish = nil
                     chatContext.scanId = newScanId
                     chatContext.shown = (chatContext.shown ?? []) + result.topPicks.map(\.index)
@@ -394,7 +395,7 @@ final class AppState {
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "⚠️ \(error.localizedDescription)",
+                    text: "⚠️ \(localizedServiceError(error))",
                     mood: .warn
                 )
             )
@@ -420,7 +421,18 @@ final class AppState {
     }
 
     func scanMenu(image: UIImage) async {
-        guard let jpeg = ImageUtils.prepareMenuJPEG(from: image) else {
+        guard busyLabel == nil else { return }
+        busyLabel = L10n.t(
+            "Checking photo orientation…",
+            ru: "Проверяю поворот фото…",
+            ko: "사진 방향 확인 중…"
+        )
+        let prepared = await Task.detached(priority: .userInitiated) {
+            ImageUtils.prepareMenuPhoto(from: image)
+        }.value
+        busyLabel = nil
+
+        guard let prepared else {
             messages.append(ChatMessage(
                 role: .assistant,
                 text: L10n.t(
@@ -432,10 +444,10 @@ final class AppState {
             ))
             return
         }
-        await scanMenu(jpegData: jpeg, isSample: false)
+        await scanMenu(jpegData: prepared.jpegData, isSample: false, ocrLines: prepared.ocrLines)
     }
 
-    func scanMenu(jpegData: Data, isSample: Bool) async {
+    func scanMenu(jpegData: Data, isSample: Bool, ocrLines: [String] = []) async {
         guard busyLabel == nil else { return }
         clearQuickReplies()
         messages.append(ChatMessage(role: .user, imageJPEG: jpegData))
@@ -457,12 +469,52 @@ final class AppState {
             let sess = try await client.ensureSession()
             self.session = sess
             let objectPath = try await client.uploadMenuImage(userId: sess.user.id, jpegData: jpegData)
-            let rec = try await client.invokeRecommend(path: objectPath, sample: isSample)
-            guard let scanId = rec.scanId, let result = rec.result else {
+            let rec = try await client.invokeRecommend(path: objectPath, sample: isSample, ocrLines: ocrLines)
+
+            if rec.unreadable == true || rec.result?.unreadable == true {
+                statusTask.cancel()
+                busyLabel = nil
+                Haptics.warning()
+                await appendAssistantMessage(
+                    ChatMessage(
+                        role: .assistant,
+                        text: unreadableMenuPrompt(),
+                        mood: .warn
+                    )
+                )
+                persistChat()
+                return
+            }
+
+            guard let scanId = rec.scanId, let rawResult = rec.result else {
                 throw SupabaseError.serverError(
                     L10n.t("Empty menu analysis.", ru: "Пустой результат анализа меню.", ko: "메뉴 분석 결과가 비어 있습니다.")
                 )
             }
+
+            let grounding: MenuGroundingOutcome
+            if isSample {
+                grounding = MenuGroundingOutcome(result: rawResult, removedDishes: 0, clearedPrices: 0, unreliable: false)
+            } else {
+                grounding = MenuGroundingVerifier.verify(result: rawResult, ocrLines: ocrLines)
+            }
+
+            if grounding.unreliable {
+                statusTask.cancel()
+                busyLabel = nil
+                Haptics.warning()
+                await appendAssistantMessage(
+                    ChatMessage(
+                        role: .assistant,
+                        text: unreadableMenuPrompt(),
+                        mood: .warn
+                    )
+                )
+                persistChat()
+                return
+            }
+
+            let result = filteringUnsafePicks(grounding.result)
 
             let allergies = userAllergies
             let risky = result.topPicks.contains { pick in
@@ -530,7 +582,7 @@ final class AppState {
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "⚠️ \(error.localizedDescription)",
+                    text: "⚠️ \(localizedServiceError(error))",
                     quickReplies: [sampleMenuQuickReply()],
                     mood: .warn
                 )
@@ -609,7 +661,7 @@ final class AppState {
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "⚠️ \(error.localizedDescription)",
+                    text: "⚠️ \(localizedServiceError(error))",
                     mood: .warn
                 )
             )
@@ -676,6 +728,65 @@ final class AppState {
         self.session = sess
         showAuthSheet = false
         await reloadSessionAndState()
+    }
+
+    private func filteringUnsafePicks(_ result: ScanResult) -> ScanResult {
+        let allergies = userAllergies
+        guard !allergies.isEmpty else { return result }
+        let safePicks = result.topPicks.filter { pick in
+            guard pick.index >= 0 && pick.index < result.dishes.count else { return false }
+            return result.dishes[pick.index].matchingAllergens(for: allergies).isEmpty
+        }
+        guard safePicks.count != result.topPicks.count else { return result }
+        return ScanResult(
+            restaurantLanguage: result.restaurantLanguage,
+            currency: result.currency,
+            dishes: result.dishes,
+            country: result.country,
+            topPicks: safePicks,
+            menuNotes: result.menuNotes,
+            unreadable: result.unreadable,
+            unreadableReason: result.unreadableReason
+        )
+    }
+
+    private func localizedServiceError(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+                return L10n.t(
+                    "No internet connection. Please check your connection and try again.",
+                    ru: "Нет подключения к интернету. Проверь сеть и попробуй снова.",
+                    ko: "인터넷에 연결되어 있지 않습니다. 연결을 확인하고 다시 시도해 주세요."
+                )
+            case .timedOut:
+                return L10n.t(
+                    "The server took too long to respond. Please try again.",
+                    ru: "Сервер слишком долго не отвечает. Попробуй ещё раз.",
+                    ko: "서버 응답 시간이 초과되었습니다. 다시 시도해 주세요."
+                )
+            default:
+                break
+            }
+        }
+        let raw = error.localizedDescription
+        let lower = raw.lowercased()
+        if lower.contains("temporarily unavailable") || lower.contains("503") || lower.contains("service unavailable") {
+            return L10n.t(
+                "Menu reader is temporarily unavailable. I won't guess — please try again shortly or use the sample menu.",
+                ru: "Сервис распознавания меню временно недоступен — гадать не буду. Попробуй чуть позже или открой пример меню.",
+                ko: "메뉴 인식 서비스가 일시적으로 불안정해 추측하지 않았어요. 잠시 후 다시 시도하거나 샘플 메뉴를 사용해 주세요."
+            )
+        }
+        return raw
+    }
+
+    private func unreadableMenuPrompt() -> String {
+        L10n.t(
+            "I couldn't reliably read the dishes and prices from this photo, so I won't guess. Please retake a clearer, closer photo of the menu.",
+            ru: "Не удалось надёжно прочитать блюда и цены с этого фото — гадать не буду. Сделай, пожалуйста, более чёткое фото меню поближе.",
+            ko: "이 사진에서 메뉴와 가격을 정확히 읽을 수 없어 추측하지 않았어요. 메뉴가 선명하게 보이도록 가까이서 다시 찍어 주세요."
+        )
     }
 
     func signOutAndRestartGuest() async {
