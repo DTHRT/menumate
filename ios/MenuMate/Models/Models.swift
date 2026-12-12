@@ -67,6 +67,74 @@ struct Profile: Codable, Equatable {
     }
 }
 
+enum MenuCategory: String, CaseIterable, Codable, Equatable, Hashable, Identifiable {
+    case all
+    case mains
+    case addons
+    case appetizers
+    case soups
+    case sides
+    case sets
+    case desserts
+    case drinks
+    case alcohol
+    case other
+
+    var id: String { rawValue }
+
+    @MainActor
+    var label: String {
+        switch self {
+        case .all: return L10n.t("All", ru: "Всё", ko: "전체")
+        case .mains: return L10n.t("Mains", ru: "Основное", ko: "메인")
+        case .addons: return L10n.t("Add-ons", ru: "Допы", ko: "추가")
+        case .appetizers: return L10n.t("Starters", ru: "Закуски", ko: "에피타이저")
+        case .soups: return L10n.t("Soups", ru: "Супы", ko: "국·찌개")
+        case .sides: return L10n.t("Sides", ru: "Гарниры", ko: "사이드")
+        case .sets: return L10n.t("Sets", ru: "Сеты", ko: "세트")
+        case .desserts: return L10n.t("Desserts", ru: "Десерты", ko: "디저트")
+        case .drinks: return L10n.t("Drinks", ru: "Напитки", ko: "음료")
+        case .alcohol: return L10n.t("Alcohol", ru: "Алкоголь", ko: "주류")
+        case .other: return L10n.t("Other", ru: "Другое", ko: "기타")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .mains: return "flame.fill"
+        case .addons: return "plus.circle.fill"
+        case .appetizers: return "fork.knife"
+        case .soups: return "takeoutbag.and.cup.and.straw"
+        case .sides: return "leaf.fill"
+        case .sets: return "rectangle.stack.fill"
+        case .desserts: return "birthday.cake.fill"
+        case .drinks: return "cup.and.saucer.fill"
+        case .alcohol: return "wineglass.fill"
+        case .other: return "ellipsis.circle"
+        }
+    }
+
+    static func from(raw: String?) -> MenuCategory? {
+        guard let key = raw?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
+            return nil
+        }
+        switch key {
+        case "mains", "main", "entrees", "entree", "meat", "bbq", "grill": return .mains
+        case "addons", "add-ons", "addon", "extra", "extras", "toppings": return .addons
+        case "appetizers", "appetizer", "starters", "starter", "snacks", "snack": return .appetizers
+        case "soups", "soup", "stews", "stew", "hotpot": return .soups
+        case "sides", "side", "side_dishes", "noodles", "rice": return .sides
+        case "sets", "set", "combos", "combo": return .sets
+        case "desserts", "dessert", "sweets", "sweet": return .desserts
+        case "drinks", "drink", "beverages", "beverage", "soft_drinks": return .drinks
+        case "alcohol", "alcoholic", "liquor", "beer", "soju", "wine", "spirits": return .alcohol
+        case "other": return .other
+        default: return nil
+        }
+    }
+}
+
 struct Dish: Codable, Equatable, Hashable {
     let originalName: String
     let englishName: String
@@ -76,6 +144,8 @@ struct Dish: Codable, Equatable, Hashable {
     let allergens: [String]?
     let contains: [String]?
     let kcal: Int?
+    let category: String?
+    let portion: String?
 
     enum CodingKeys: String, CodingKey {
         case originalName = "original_name"
@@ -86,6 +156,8 @@ struct Dish: Codable, Equatable, Hashable {
         case allergens
         case contains
         case kcal
+        case category
+        case portion
     }
 
     init(
@@ -96,7 +168,9 @@ struct Dish: Codable, Equatable, Hashable {
         price: String = "",
         allergens: [String]? = nil,
         contains: [String]? = nil,
-        kcal: Int? = nil
+        kcal: Int? = nil,
+        category: String? = nil,
+        portion: String? = nil
     ) {
         self.originalName = originalName
         self.englishName = englishName
@@ -106,6 +180,8 @@ struct Dish: Codable, Equatable, Hashable {
         self.allergens = allergens
         self.contains = contains
         self.kcal = kcal
+        self.category = category
+        self.portion = portion
     }
 
     init(from decoder: Decoder) throws {
@@ -117,6 +193,8 @@ struct Dish: Codable, Equatable, Hashable {
         price = (try? c.decode(String.self, forKey: .price)) ?? ""
         allergens = try? c.decode([String].self, forKey: .allergens)
         contains = try? c.decode([String].self, forKey: .contains)
+        category = try? c.decode(String.self, forKey: .category)
+        portion = try? c.decode(String.self, forKey: .portion)
         if let k = try? c.decode(Int.self, forKey: .kcal) {
             kcal = k
         } else if let kd = try? c.decode(Double.self, forKey: .kcal) {
@@ -124,6 +202,82 @@ struct Dish: Codable, Equatable, Hashable {
         } else {
             kcal = nil
         }
+    }
+
+    private static func matchesKeyword(_ key: String, in text: String) -> Bool {
+        if key.allSatisfy({ $0.isASCII }) {
+            let escaped = NSRegularExpression.escapedPattern(for: key)
+            return text.range(of: "\\b\(escaped)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        return text.contains(key)
+    }
+
+    /// Resolves the dish's display category — uses explicit backend `category` when present,
+    /// and cleanly classifies legacy saved scans by word-boundary keywords.
+    var resolvedCategory: MenuCategory {
+        if let explicit = MenuCategory.from(raw: category) {
+            return explicit
+        }
+        let hay = "\(originalName) \(englishName) \(description)".lowercased()
+        let alcoholKeys = ["soju", "beer", "makgeolli", "cheongha", "hwayo", "jinro", "wine", "whiskey", "sake", "highball", "draft beer", "cocktail", "소주", "맥주", "막걸리", "청하", "화요", "생맥주", "주류"]
+        if alcoholKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .alcohol }
+
+        let drinkKeys = ["cola", "coke", "sprite", "cider", "tonic", "tonic water", "juice", "tea", "iced tea", "green tea", "coffee", "lemonade", "water", "soda", "soft drink", "음료", "콜라", "사이다", "토닉"]
+        if drinkKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .drinks }
+
+        let soupKeys = ["stew", "soup", "jjigae", "tang", "guk", "ramen", "찌개", "탕", "국", "라면"]
+        if soupKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .soups }
+
+        let dessertKeys = ["dessert", "ice cream", "bingsu", "cake", "pudding", "gelato", "tiramisu", "빙수", "디저트"]
+        if dessertKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .desserts }
+
+        let sideKeys = ["steamed rice", "fried rice", "gimbap", "kimbap", "noodle", "noodles", "naengmyeon", "nurungji", "pancake", "pajeon", "tteokbokki", "japchae", "공기밥", "냉면", "국수", "누룽지", "김밥", "떡볶이", "파전", "잡채"]
+        if sideKeys.contains(where: { Self.matchesKeyword($0, in: hay) }) { return .sides }
+
+        return .mains
+    }
+
+    /// Parses numeric price for order subtotal estimation while preserving decimals
+    /// (e.g. "9,000원" -> 9000.0, "$12.50" -> 12.5, "12,50€" -> 12.5).
+    /// Returns nil when missing, zero, or ambiguous (e.g. a price range like "10,000~15,000").
+    var numericPrice: Double? {
+        let trimmed = price.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let regex = try? NSRegularExpression(pattern: #"\d+(?:[.,]\d+)*"#) else { return nil }
+        let nsRange = NSRange(trimmed.startIndex..., in: trimmed)
+        let matches = regex.matches(in: trimmed, range: nsRange)
+        // Reject ambiguous multi-number price strings (e.g. "10,000~15,000" or "700g 29,400")
+        guard matches.count == 1, let r = Range(matches[0].range, in: trimmed) else { return nil }
+        var token = String(trimmed[r])
+
+        let dotCount = token.filter { $0 == "." }.count
+        let commaCount = token.filter { $0 == "," }.count
+        if dotCount > 0 && commaCount > 0 {
+            // Whichever separator appears last is the decimal separator.
+            if let lastDot = token.lastIndex(of: "."), let lastComma = token.lastIndex(of: ",") {
+                if lastDot > lastComma {
+                    token = token.replacingOccurrences(of: ",", with: "")
+                } else {
+                    token = token.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+                }
+            }
+        } else if commaCount == 1 {
+            let parts = token.split(separator: ",", omittingEmptySubsequences: false)
+            if parts.count == 2 && parts[1].count <= 2 {
+                // European decimal (e.g. "12,50")
+                token = "\(parts[0]).\(parts[1])"
+            } else {
+                // Thousands separator (e.g. "9,000")
+                token = token.replacingOccurrences(of: ",", with: "")
+            }
+        } else if commaCount > 1 {
+            token = token.replacingOccurrences(of: ",", with: "")
+        } else if dotCount > 1 {
+            token = token.replacingOccurrences(of: ".", with: "")
+        }
+
+        guard let val = Double(token), val > 0 else { return nil }
+        return val
     }
 
     func matchingAllergens(for userAllergies: [String]) -> [String] {
@@ -393,6 +547,7 @@ struct ScanResult: Codable, Equatable, Hashable {
     let dishes: [Dish]
     let country: String?
     let topPicks: [DishPick]
+    let menuNotes: [String]?
 
     enum CodingKeys: String, CodingKey {
         case restaurantLanguage = "restaurant_language"
@@ -400,6 +555,7 @@ struct ScanResult: Codable, Equatable, Hashable {
         case dishes
         case country
         case topPicks = "top_picks"
+        case menuNotes = "menu_notes"
     }
 
     init(from decoder: Decoder) throws {
@@ -409,14 +565,23 @@ struct ScanResult: Codable, Equatable, Hashable {
         dishes = (try? c.decode([Dish].self, forKey: .dishes)) ?? []
         country = try? c.decode(String.self, forKey: .country)
         topPicks = (try? c.decode([DishPick].self, forKey: .topPicks)) ?? []
+        menuNotes = try? c.decode([String].self, forKey: .menuNotes)
     }
 
-    init(restaurantLanguage: String?, currency: String?, dishes: [Dish], country: String?, topPicks: [DishPick]) {
+    init(
+        restaurantLanguage: String?,
+        currency: String?,
+        dishes: [Dish],
+        country: String?,
+        topPicks: [DishPick],
+        menuNotes: [String]? = nil
+    ) {
         self.restaurantLanguage = restaurantLanguage
         self.currency = currency
         self.dishes = dishes
         self.country = country
         self.topPicks = topPicks
+        self.menuNotes = menuNotes
     }
 }
 
@@ -635,10 +800,34 @@ struct DishSheetSelection: Identifiable {
     }
 }
 
+struct OrderItem: Identifiable, Equatable, Hashable {
+    let id: String
+    let dish: Dish
+    var quantity: Int
+
+    init(dish: Dish, quantity: Int = 1) {
+        self.id = "\(dish.originalName)|\(dish.portion ?? "")|\(dish.price)"
+        self.dish = dish
+        self.quantity = max(1, quantity)
+    }
+}
+
 struct ShowServerSelection: Identifiable {
     let id = UUID()
-    let dish: Dish
+    let items: [OrderItem]
     let language: String?
+
+    var dish: Dish { items.first?.dish ?? Dish(originalName: "", englishName: "", description: "") }
+
+    init(dish: Dish, language: String?) {
+        self.items = [OrderItem(dish: dish, quantity: 1)]
+        self.language = language
+    }
+
+    init(items: [OrderItem], language: String?) {
+        self.items = items
+        self.language = language
+    }
 }
 
 // MARK: - Static Constants
@@ -688,6 +877,30 @@ enum TasteOptions {
         "French": "Je voudrais ceci, s'il vous plaît",
         "Italian": "Vorrei questo, per favore",
         "German": "Das hätte ich gern"
+    ]
+
+    static let multiOrderGreeting: [String: String] = [
+        "Korean": "안녕하세요! 아래 메뉴 주문할게요:",
+        "Japanese": "すみません、こちらをお願いします：",
+        "Chinese": "您好，我想点这些：",
+        "Thai": "สวัสดีครับ/ค่ะ ขอสั่งตามนี้ครับ/ค่ะ:",
+        "Vietnamese": "Xin chào, cho tôi gọi những món này:",
+        "Spanish": "¡Hola! Me gustaría pedir esto, por favor:",
+        "French": "Bonjour ! Je voudrais commander ceci, s'il vous plaît :",
+        "Italian": "Salve! Vorrei ordinare questo, per favore:",
+        "German": "Hallo! Ich möchte bitte Folgendes bestellen:"
+    ]
+
+    static let multiOrderThanks: [String: String] = [
+        "Korean": "감사합니다!",
+        "Japanese": "よろしくお願いします！",
+        "Chinese": "谢谢！",
+        "Thai": "ขอบคุณครับ/ค่ะ!",
+        "Vietnamese": "Cảm ơn!",
+        "Spanish": "¡Gracias!",
+        "French": "Merci !",
+        "Italian": "Grazie!",
+        "German": "Vielen Dank!"
     ]
 
     static let koreanAllergies: [String: String] = [
