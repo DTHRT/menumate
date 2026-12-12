@@ -87,7 +87,10 @@ struct DishPhotoView: View {
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .task(id: "\(imageURLString ?? "")|\(dish.englishName)") {
-                if let imageURLString, let url = URL(string: imageURLString) {
+                if let imageURLString,
+                   !imageURLString.contains("wikimedia.org"),
+                   !imageURLString.contains("wikipedia.org"),
+                   let url = URL(string: imageURLString) {
                     resolvedURL = url
                     return
                 }

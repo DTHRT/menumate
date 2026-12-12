@@ -28,8 +28,9 @@ Respond with JSON only: {"intro":"<=12 words in the user's language","top_picks"
 async function addImages(picks: { index: number; wiki_title?: string; image?: string }[], dishes: any[]) {
   await Promise.all(picks.map(async (p) => {
     const d = dishes[p.index];
-    if (!d || p.image) return;
-    p.image = (await dishImage(d.english_name ?? "", d.original_name ?? "", p.wiki_title ?? "")) ?? undefined;
+    if (!d) return;
+    if (p.image && !p.image.includes("wikimedia.org")) return;
+    p.image = (await dishImage(d.english_name ?? "", d.original_name ?? "", p.wiki_title ?? "", d.description ?? "", true)) ?? undefined;
   }));
 }
 
