@@ -12,6 +12,8 @@ struct ChatView: View {
     @State private var isAutoScrollEnabled = true
     @State private var userIsDragging = false
     @State private var isNearBottom = true
+    @State private var scrollTask: Task<Void, Never>?
+    @State private var lastStreamScrollAt: Date = .distantPast
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -22,76 +24,58 @@ struct ChatView: View {
                 ScrollViewReader { proxy in
                     ZStack(alignment: .bottomTrailing) {
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
                                 if appState.isGuest {
                                     guestBanner
                                         .padding(.horizontal, 16)
-                                        .transition(.move(edge: .top).combined(with: .opacity))
                                 }
 
                                 ForEach(appState.messages) { message in
                                     messageRow(message)
                                         .id(message.id)
-                                        .transition(
-                                            .asymmetric(
-                                                insertion: .move(edge: .bottom)
-                                                    .combined(with: .opacity)
-                                                    .combined(with: .scale(scale: 0.97, anchor: .bottom)),
-                                                removal: .opacity
-                                            )
-                                        )
                                 }
 
                                 if let busy = appState.busyLabel {
                                     thinkingRow(busy)
                                         .padding(.horizontal, 16)
                                         .id("busy-indicator")
-                                        .transition(.move(edge: .bottom).combined(with: .opacity))
                                 }
 
                                 Color.clear
-                                    .frame(height: 16)
+                                    .frame(height: 12)
                                     .id("bottom-anchor")
-                                    .onAppear {
-                                        isNearBottom = true
-                                        if !userIsDragging {
-                                            isAutoScrollEnabled = true
-                                        }
-                                    }
-                                    .onDisappear {
-                                        isNearBottom = false
-                                    }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 12)
-                            .animation(.spring(response: 0.40, dampingFraction: 0.84), value: appState.messages.count)
-                            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: appState.busyLabel != nil)
                         }
                         .scrollDismissesKeyboard(.interactively)
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 6)
-                                .onChanged { _ in
-                                    userIsDragging = true
-                                    isAutoScrollEnabled = false
-                                }
-                                .onEnded { _ in
-                                    userIsDragging = false
-                                    if isNearBottom {
-                                        isAutoScrollEnabled = true
-                                    }
-                                }
+                        .mmChatScrollTracking(
+                            isNearBottom: $isNearBottom,
+                            userIsDragging: $userIsDragging,
+                            isAutoScrollEnabled: $isAutoScrollEnabled
                         )
                         .onChange(of: appState.messages.count) { _, _ in
-                            scrollToBottomIfAllowed(proxy, animated: true)
+                            scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
                         }
                         .onChange(of: appState.busyLabel) { _, _ in
-                            scrollToBottomIfAllowed(proxy, animated: true)
+                            scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
                         }
                         .onChange(of: appState.streamingText) { _, _ in
-                            scrollToBottomIfAllowed(proxy, animated: false)
+                            guard isAutoScrollEnabled, !userIsDragging else { return }
+                            let now = Date()
+                            if now.timeIntervalSince(lastStreamScrollAt) >= 0.12 {
+                                lastStreamScrollAt = now
+                                proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                            }
                         }
                         .onChange(of: appState.streamingMessageId) { _, newId in
                             if newId == nil {
-                                scrollToBottomIfAllowed(proxy, animated: true)
+                                scheduleScrollToBottom(proxy, animated: true, delayMs: 50)
+                            }
+                        }
+                        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                            if isAutoScrollEnabled && !userIsDragging {
+                                scheduleScrollToBottom(proxy, animated: true, delayMs: 30)
                             }
                         }
 
@@ -99,9 +83,7 @@ struct ChatView: View {
                             Button {
                                 Haptics.light()
                                 isAutoScrollEnabled = true
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
-                                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                                }
+                                scheduleScrollToBottom(proxy, animated: true, delayMs: 0)
                             } label: {
                                 Image(systemName: "arrow.down")
                                     .font(.system(size: 14, weight: .bold))
@@ -116,7 +98,7 @@ struct ChatView: View {
                             .accessibilityLabel("Scroll to latest message")
                         }
                     }
-                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isNearBottom)
+                    .animation(.easeOut(duration: 0.2), value: isNearBottom)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -183,14 +165,25 @@ struct ChatView: View {
         }
     }
 
-    private func scrollToBottomIfAllowed(_ proxy: ScrollViewProxy, animated: Bool) {
+    private func scheduleScrollToBottom(
+        _ proxy: ScrollViewProxy,
+        animated: Bool,
+        delayMs: UInt64 = 50
+    ) {
         guard isAutoScrollEnabled, !userIsDragging else { return }
-        if animated {
-            withAnimation(.easeOut(duration: 0.28)) {
+        scrollTask?.cancel()
+        scrollTask = Task { @MainActor in
+            if delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            guard !Task.isCancelled, isAutoScrollEnabled, !userIsDragging else { return }
+            if animated {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                }
+            } else {
                 proxy.scrollTo("bottom-anchor", anchor: .bottom)
             }
-        } else {
-            proxy.scrollTo("bottom-anchor", anchor: .bottom)
         }
     }
 
@@ -730,7 +723,7 @@ private struct DishPicksCarouselView: View {
                 .padding(14)
             }
             .frame(width: cardWidth, alignment: .leading)
-            .background(Color(.systemBackground))
+            .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
@@ -739,5 +732,47 @@ private struct DishPicksCarouselView: View {
             .shadow(color: Theme.greenDark.opacity(0.11), radius: 14, y: 6)
         }
         .buttonStyle(BouncyButtonStyle(scale: 0.97))
+    }
+}
+
+private extension View {
+    /// Tracks user scroll phase and bottom proximity natively on iOS 18+ without
+    /// attaching a competing DragGesture that fights UIScrollView or keyboard dismissal.
+    @ViewBuilder
+    func mmChatScrollTracking(
+        isNearBottom: Binding<Bool>,
+        userIsDragging: Binding<Bool>,
+        isAutoScrollEnabled: Binding<Bool>
+    ) -> some View {
+        if #available(iOS 18.0, *) {
+            self
+                .onScrollPhaseChange { _, newPhase in
+                    switch newPhase {
+                    case .interacting, .tracking:
+                        userIsDragging.wrappedValue = true
+                        isAutoScrollEnabled.wrappedValue = false
+                    case .idle:
+                        userIsDragging.wrappedValue = false
+                        if isNearBottom.wrappedValue {
+                            isAutoScrollEnabled.wrappedValue = true
+                        }
+                    default:
+                        break
+                    }
+                }
+                .onScrollGeometryChange(for: Bool.self) { geo in
+                    let distanceFromBottom = geo.contentSize.height - geo.visibleRect.maxY
+                    return distanceFromBottom <= 80
+                } action: { _, near in
+                    if isNearBottom.wrappedValue != near {
+                        isNearBottom.wrappedValue = near
+                    }
+                    if near && !userIsDragging.wrappedValue {
+                        isAutoScrollEnabled.wrappedValue = true
+                    }
+                }
+        } else {
+            self
+        }
     }
 }
