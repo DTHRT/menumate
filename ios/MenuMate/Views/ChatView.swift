@@ -23,12 +23,20 @@ struct ChatView: View {
     @State private var companionMode: CompanionTravelMode = .standing
     @State private var companionStandingMood: MascotMood = .happy
     @State private var companionMoveTask: Task<Void, Never>?
+    @State private var companionScanTask: Task<Void, Never>?
+    @State private var companionScanOffsetY: CGFloat = 0
+    @State private var companionLandingSquashY: CGFloat = 1.0
+    @State private var parkedPlaneVisible = false
+    @State private var parkedPlaneX: CGFloat = -110
+    @State private var parkedPlaneY: CGFloat = 180
+    @State private var parkedPlaneOpacity: Double = 0
     @FocusState private var isInputFocused: Bool
 
     private enum CompanionTravelMode {
         case standing
         case walking
         case flying
+        case inspecting
     }
 
     private var activeCompanionMood: MascotMood {
@@ -36,6 +44,7 @@ struct ChatView: View {
         case .standing: return companionStandingMood
         case .walking: return .walk
         case .flying: return .plane
+        case .inspecting: return .inspect
         }
     }
 
@@ -125,18 +134,44 @@ struct ChatView: View {
                         .animation(.easeOut(duration: 0.2), value: isNearBottom)
                     }
 
-                    // ONE single living companion in the chat — stands & blinks, briskly walks on short scroll,
-                    // swoops in on a tiny airplane, lands, hops out & walks up when scrolled far!
+                    // Empty parked airplane left on the runway while the companion visibly hops out of the cockpit,
+                    // then gently taxis away off the left edge
+                    if parkedPlaneVisible {
+                        Image("mascot_plane_empty")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 88, height: 88)
+                            .shadow(color: Theme.greenDark.opacity(0.14), radius: 10, y: 5)
+                            .opacity(parkedPlaneOpacity)
+                            .offset(x: parkedPlaneX, y: parkedPlaneY)
+                            .allowsHitTesting(false)
+                            .zIndex(4)
+                    }
+
+                    // ONE single living companion in the chat — stands & blinks, walks with visible alternating steps,
+                    // swoops in on an airplane & visibly hops out of the cockpit when scrolled far,
+                    // and walks right up to menu photos with a magnifying glass to read them line by line!
                     if companionHasArrived {
-                        MascotView(
-                            character: appState.selectedMascot,
-                            mood: activeCompanionMood,
-                            size: companionMode == .flying ? 86 : 60,
-                            animated: true,
-                            shape: .plain
-                        )
+                        ZStack(alignment: .leading) {
+                            if companionMode == .flying {
+                                // Subtle trailing cloud puffs behind the airplane tail
+                                HStack(spacing: 4) {
+                                    Circle().fill(Color.white.opacity(0.75)).frame(width: 8, height: 8)
+                                    Circle().fill(Color.white.opacity(0.55)).frame(width: 11, height: 11)
+                                }
+                                .offset(x: -14, y: 12)
+                            }
+                            MascotView(
+                                character: appState.selectedMascot,
+                                mood: activeCompanionMood,
+                                size: companionMode == .flying ? 88 : (companionMode == .inspecting ? 68 : 60),
+                                animated: true,
+                                shape: .plain
+                            )
+                        }
+                        .scaleEffect(x: 1.0, y: companionLandingSquashY, anchor: .bottom)
                         .rotationEffect(.degrees(companionMode == .flying ? companionPlaneAngle : 0))
-                        .offset(x: companionX, y: companionY + companionHopY)
+                        .offset(x: companionX, y: companionY + companionHopY + companionScanOffsetY)
                         .allowsHitTesting(false)
                         .zIndex(5)
                     }
@@ -244,106 +279,192 @@ struct ChatView: View {
         let visible = anchors.filter { $0.minY >= topBound - 36 && $0.minY <= bottomBound + 24 }
         guard !visible.isEmpty else { return }
 
+        // If a menu photo was just sent and is currently being read, walk right up to the photo and inspect it!
         let target: CompanionAnchor
-        if appState.busyLabel != nil, let busy = visible.first(where: { $0.id == "busy-indicator" }) {
+        if appState.busyLabel != nil,
+           let photoAnchor = visible.last(where: { $0.isPhoto }) {
+            target = photoAnchor
+        } else if appState.busyLabel != nil,
+                  let busy = visible.first(where: { $0.id == "busy-indicator" }) {
             target = busy
-        } else if isNearBottom, let latest = visible.max(by: { $0.minY < $1.minY }) {
+        } else if isNearBottom,
+                  let latest = visible.filter({ !$0.isPhoto }).max(by: { $0.minY < $1.minY }) {
             target = latest
         } else {
             let focusY = stageHeight * 0.42
-            target = visible.min(by: { abs($0.minY - focusY) < abs($1.minY - focusY) }) ?? visible[0]
+            let textAnchors = visible.filter { !$0.isPhoto }
+            let pool = textAnchors.isEmpty ? visible : textAnchors
+            target = pool.min(by: { abs($0.minY - focusY) < abs($1.minY - focusY) }) ?? visible[0]
         }
 
         let clampedY = min(max(target.minY - 6, topBound), bottomBound - 36)
+        let desiredX: CGFloat = target.isPhoto ? 64 : 10
 
-        // First entrance: briskly walk in from left edge to greet the user
+        // First entrance: walk smoothly in from left edge with visible alternating footsteps
         if !companionHasArrived {
             companionHasArrived = true
             companionTargetId = target.id
             companionStandingMood = target.mood
             companionY = clampedY
-            companionX = -76
+            companionX = -82
             companionMode = .walking
 
-            withAnimation(.spring(response: 0.52, dampingFraction: 0.80)) {
-                companionX = 10
+            withAnimation(.easeInOut(duration: 0.92)) {
+                companionX = desiredX
             }
             companionMoveTask?.cancel()
             companionMoveTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(930))
                 guard !Task.isCancelled else { return }
-                companionMode = .standing
+                if target.isPhoto {
+                    startPhotoInspection()
+                } else {
+                    companionMode = .standing
+                }
             }
             return
         }
 
-        // Same message moving while scrolling: stay smoothly aligned beside it
+        // Same target moving while scrolling: stay smoothly aligned beside it
         if target.id == companionTargetId {
             companionStandingMood = target.mood
             if companionMode != .flying {
                 if abs(clampedY - companionY) > 1.5 {
                     companionY = clampedY
                 }
-                if companionX < 10 {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.80)) {
-                        companionX = 10
+                if companionMode == .standing && abs(companionX - desiredX) > 2 {
+                    withAnimation(.easeInOut(duration: 0.45)) {
+                        companionX = desiredX
                     }
                 }
             }
             return
         }
 
-        // Switching to a new target message
+        // Switching to a new target!
         let distance = abs(clampedY - companionY)
         companionTargetId = target.id
         companionStandingMood = target.mood
         companionMoveTask?.cancel()
+        companionScanTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            companionScanOffsetY = 0
+        }
 
-        if distance > 240 {
-            // Far scroll -> swoop in on tiny airplane from left edge, land, hop out, and walk up!
+        if target.isPhoto {
+            // Walk right up beside the menu photo, then carefully read it line by line with magnifying glass!
+            companionMode = .walking
+            let walkSecs = min(1.05, max(0.65, Double(distance + abs(desiredX - companionX)) / 240.0))
+            companionMoveTask = Task { @MainActor in
+                withAnimation(.easeInOut(duration: walkSecs)) {
+                    companionX = desiredX
+                    companionY = min(max(target.minY + 14, topBound), bottomBound - 50)
+                }
+                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 40))
+                guard !Task.isCancelled else { return }
+                startPhotoInspection()
+            }
+        } else if distance > 220 {
+            // Far scroll -> slower, readable airplane glide, touchdown bounce, visible climb-out from open cockpit, then walk!
             companionMode = .flying
-            companionX = -98
-            companionY = max(topBound, clampedY - 26)
-            companionPlaneAngle = -14
+            parkedPlaneVisible = false
+            companionX = -115
+            companionY = max(topBound, clampedY - 30)
+            companionPlaneAngle = -15
             companionHopY = 0
+            companionLandingSquashY = 1.0
 
             companionMoveTask = Task { @MainActor in
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
-                    companionX = -6
+                // Phase 1: Smooth glide-in & approach (0.78s)
+                withAnimation(.easeOut(duration: 0.78)) {
+                    companionX = -10
                     companionY = clampedY
                     companionPlaneAngle = 0
                 }
-                try? await Task.sleep(for: .milliseconds(360))
+                try? await Task.sleep(for: .milliseconds(790))
                 guard !Task.isCancelled else { return }
 
-                // Step / hop out of the plane & briskly walk into place
-                companionMode = .walking
-                withAnimation(.easeOut(duration: 0.11)) {
-                    companionHopY = -9
-                }
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.76)) {
-                    companionX = 10
+                // Phase 2: Gentle touchdown suspension bounce (0.26s)
+                withAnimation(.easeIn(duration: 0.11)) {
+                    companionLandingSquashY = 0.88
                 }
                 try? await Task.sleep(for: .milliseconds(115))
                 guard !Task.isCancelled else { return }
-                withAnimation(.spring(response: 0.20, dampingFraction: 0.65)) {
-                    companionHopY = 0
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.60)) {
+                    companionLandingSquashY = 1.0
                 }
                 try? await Task.sleep(for: .milliseconds(160))
                 guard !Task.isCancelled else { return }
+
+                // Phase 3: Leave the empty plane visibly parked on the runway while character leaps UP & OUT of the cockpit!
+                parkedPlaneX = -10
+                parkedPlaneY = clampedY
+                parkedPlaneOpacity = 1.0
+                parkedPlaneVisible = true
+
+                companionMode = .walking
+                withAnimation(.easeOut(duration: 0.22)) {
+                    companionHopY = -22
+                    companionX = 24
+                }
+                try? await Task.sleep(for: .milliseconds(225))
+                guard !Task.isCancelled else { return }
+
+                // Character lands on its feet with a cute squash while the empty plane taxis gently off-screen!
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.62)) {
+                    companionHopY = 0
+                    companionLandingSquashY = 0.90
+                }
+                withAnimation(.easeIn(duration: 0.58)) {
+                    parkedPlaneX = -118
+                    parkedPlaneOpacity = 0.0
+                }
+                try? await Task.sleep(for: .milliseconds(140))
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) {
+                    companionLandingSquashY = 1.0
+                }
+
+                // Phase 4: Take 2 visible walking steps into place beside the message
+                withAnimation(.easeInOut(duration: 0.42)) {
+                    companionX = desiredX
+                }
+                try? await Task.sleep(for: .milliseconds(440))
+                guard !Task.isCancelled else { return }
+                parkedPlaneVisible = false
                 companionMode = .standing
             }
         } else {
-            // Nearby message -> briskly walk/scurry over!
+            // Nearby message -> natural-paced multi-step walk so alternating paws & weight transfer are clearly visible!
             companionMode = .walking
+            let walkSecs = min(1.10, max(0.72, Double(distance) / 210.0))
             companionMoveTask = Task { @MainActor in
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                    companionX = 10
+                withAnimation(.easeInOut(duration: walkSecs)) {
+                    companionX = desiredX
                     companionY = clampedY
                 }
-                try? await Task.sleep(for: .milliseconds(350))
+                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 30))
                 guard !Task.isCancelled else { return }
                 companionMode = .standing
+            }
+        }
+    }
+
+    private func startPhotoInspection() {
+        companionMode = .inspecting
+        companionScanTask?.cancel()
+        companionScanTask = Task { @MainActor in
+            let scanOffsets: [CGFloat] = [0, 26, 52, 22]
+            var idx = 0
+            while !Task.isCancelled && companionMode == .inspecting {
+                withAnimation(.easeInOut(duration: 0.65)) {
+                    companionScanOffsetY = scanOffsets[idx % scanOffsets.count]
+                }
+                idx += 1
+                try? await Task.sleep(for: .milliseconds(720))
+            }
+            withAnimation(.easeOut(duration: 0.25)) {
+                companionScanOffsetY = 0
             }
         }
     }
@@ -412,6 +533,21 @@ struct ChatView: View {
                                 .stroke(Theme.green.opacity(0.30), lineWidth: 1)
                         )
                         .shadow(color: Theme.greenDark.opacity(0.12), radius: 10, y: 4)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: CompanionAnchorKey.self,
+                                    value: [
+                                        CompanionAnchor(
+                                            id: "photo-\(message.id)",
+                                            minY: geo.frame(in: .named("chat-stage")).minY,
+                                            mood: .inspect,
+                                            isPhoto: true
+                                        )
+                                    ]
+                                )
+                            }
+                        )
                 } else if let text = message.text {
                     Text(text)
                         .font(.body.weight(.medium))
@@ -1046,6 +1182,7 @@ private struct CompanionAnchor: Equatable {
     let id: String
     let minY: CGFloat
     let mood: MascotMood
+    var isPhoto: Bool = false
 }
 
 private struct CompanionAnchorKey: PreferenceKey {
