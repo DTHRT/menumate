@@ -70,7 +70,7 @@ struct RootTabView: View {
         }
         .fullScreenCover(item: $appState.showServer) { selection in
             ShowServerView(
-                dish: selection.dish,
+                items: selection.items,
                 language: selection.language,
                 allergies: appState.userAllergies
             )
