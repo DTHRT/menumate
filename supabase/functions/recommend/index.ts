@@ -53,12 +53,12 @@ Respond with JSON only, shaped exactly like:
 Rules:
 - category MUST be one of: "mains", "appetizers", "sides", "addons", "soups", "desserts", "drinks", "alcohol", "sets", "other".
   - Put main entrees/BBQ/meat in "mains"; extra portions/toppings/add-ons in "addons"; starters/small plates in "appetizers"; rice/noodles/side dishes in "sides"; stews/soups in "soups"; non-alcoholic beverages (soda, tonic, juice, tea, coffee, water) in "drinks"; beer, soju, makgeolli, wine, spirits, cocktails in "alcohol".
-- MULTI-SIZE & SLASH ITEMS:
+- MULTI-SIZE, SLASH & DISCOUNT ITEMS:
   - If an item lists two or more distinct sizes/weights with separate prices, output a separate entry for each size with "portion" set to that size/weight/serving count so the user can pick the exact size to order.
-  - If an item combines two choices with a slash (e.g. "A / B"), split them into separate selectable items with the same price, setting each item's "original_name" to that single choice only (e.g. "A" and "B") so the server knows which one is ordered.
-  - If a price shows a crossed-out original price and a discount/sale price, put the active sale price in "price" and mention the original price in "description".
+  - If an item combines two choices with a slash (e.g. "A / B"), split them into separate selectable items with the same price; each split item's "original_name" MUST be only its single choice (e.g. "A" on one entry and "B" on the other — NEVER keep "/" or both names on either entry).
+  - If an item shows an original/regular price alongside a discounted/sale/promo price (whether crossed out, separated by an arrow, or labeled with a discount/sale badge), output ONLY ONE entry using the active discounted price in "price" and mention the original price in "description" — never emit two entries for regular vs. sale price.
 - EXACT PRICE OCR: Transcribe every single digit of each price directly from the image — pay close attention to leading digits and non-zero hundreds/tens digits (e.g. ,700 vs ,000, ,500 vs ,000). Never round, guess, or copy a neighboring item's price. If a price is genuinely unreadable or not printed, use "".
-- menu_notes: array of short restaurant-wide notices actually printed on this menu (such as cover/table/self-bar fees, minimum orders, or multi-buy promos), or [] if none are printed. Never invent notices.
+- menu_notes: array of short restaurant-wide notices actually printed on this menu (such as cover/table/self-bar fees, minimum orders, or multi-buy promos), or [] if none are printed. Never invent notices, and never add restaurant-wide fees/notices as items in "dishes".
 - portion: weight, serving count, or volume actually printed for that item, else "".
 - spice is 0 (none) to 3 (very hot). kcal is your integer estimate for one serving (0 or estimate for drinks).
 - allergens: subset of [Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame], else [].
@@ -143,7 +143,7 @@ Deno.serve(async (req) => {
 
     const { path, sample, user_language = "" } = body;
     const scanLangNote = user_language && user_language !== "English"
-      ? `\nIMPORTANT: Keep "english_name" in standard English (for image catalog matching) and "category" as one of the exact English enum keys, but translate and write ALL of "description", "portion", every string in "menu_notes", "reason", "story", "people_say", and "ingredients" in ${user_language} (never leave "menu_notes" in English or the menu's original language).`
+      ? `\nIMPORTANT: Keep "english_name" in standard English (for image catalog matching) and "category" as one of the exact English enum keys, but translate and write ALL of "description", "portion", every string in "menu_notes", "reason", "story", "people_say", and "ingredients" in ${user_language} (never leave "menu_notes" or "portion" in English or the menu's original language).`
       : "";
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
