@@ -87,7 +87,7 @@ struct ChatView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .safeAreaPadding(.top, 64)
+                        .safeAreaPadding(.top, 76)
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
                             isNearBottom: $isNearBottom,
@@ -253,27 +253,27 @@ struct ChatView: View {
     }
 
     private func mascotHeaderLabel(showsChevron: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.greenDark)
-            Text(appState.selectedMascot.displayName)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(Theme.textSecondary.opacity(0.75))
+        VStack(spacing: 3) {
+            Image(appState.selectedMascot == .mochi
+                  ? "mascot_mochi_portrait"
+                  : appState.selectedMascot.assetName(for: .happy))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 46, height: 46)
+                .background(Theme.greenSoft, in: Circle())
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+            HStack(spacing: 3) {
+                Text(appState.selectedMascot.displayName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.white.opacity(0.75), lineWidth: 0.85)
-        )
-        .shadow(color: Theme.greenDark.opacity(0.08), radius: 8, y: 2)
     }
 
     private func handleAnchorsChanged(_ anchors: [CompanionAnchor], stageHeight: CGFloat) {
