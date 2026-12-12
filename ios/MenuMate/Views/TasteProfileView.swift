@@ -16,6 +16,7 @@ struct TasteProfileView: View {
     @State private var l10n = L10n.shared
 
     var body: some View {
+        let selectedDiet = diet
         NavigationStack {
             Form {
                 Section {
@@ -169,7 +170,7 @@ struct TasteProfileView: View {
                 Section {
                     FlowLayout(spacing: 8) {
                         ForEach(TasteOptions.diets, id: \.self) { option in
-                            let selected = diet.caseInsensitiveCompare(option) == .orderedSame
+                            let selected = selectedDiet.caseInsensitiveCompare(option) == .orderedSame
                             Button {
                                 Haptics.selection()
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) {

@@ -989,7 +989,7 @@ enum TasteOptions {
             L10n.t(
                 "Hi, I'm **\(mascot.displayName)** \(mascot.emoji). What foods do you love — or hate?",
                 ru: "Привет, я **\(mascot.displayName)** \(mascot.emoji). Какие блюда любишь — а какие не ешь?",
-                ko: "안녕, 나는 **\(mascot.displayName)** \(mascot.emoji)야. 좋아하는 음식이나 못 먹는 음식이 있어?"
+                ko: "안녕, 나는 **\(mascot.displayName)**야 \(mascot.emoji). 좋아하는 음식이나 못 먹는 음식이 있어?"
             ),
             [
                 L10n.t("Noodles & grilled meat", ru: "Лапша и мясо на гриле", ko: "면과 구이 요리"),
@@ -1013,7 +1013,7 @@ enum TasteOptions {
                 ),
                 [
                     L10n.t("No allergies", ru: "Без аллергий", ko: "알레르기 없음"),
-                    L10n.t("Shellfish allergy", ru: "Аллергия на морепродукты", ko: "갑각류 알레르기"),
+                    L10n.t("Shellfish allergy", ru: "Аллергия на ракообразных и моллюсков", ko: "갑각류·조개류 알레르기"),
                     L10n.t("Vegetarian", ru: "Вегетарианец", ko: "채식주의")
                 ]
             )

@@ -267,6 +267,7 @@ struct MarkdownTextView: View {
         }
         .font(.body)
         .foregroundStyle(Theme.textPrimary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func markdownInline(_ raw: String) -> Text {

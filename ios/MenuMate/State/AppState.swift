@@ -342,6 +342,8 @@ final class AppState {
             return
         }
 
+        let onboardingQuestionIndex = onboardingStep == 2 ? messages.indices.last : nil
+        let onboardingQuickReplies = onboardingQuestionIndex.flatMap { messages[$0].quickReplies }
         clearQuickReplies()
         messages.append(ChatMessage(role: .user, text: text))
 
@@ -367,16 +369,23 @@ final class AppState {
 
             if onboardingStep == 2 {
                 let res = try await client.invokeChat(task: "onboard", messages: history, context: chatContext)
-                if res.profileSaved, let uid = session?.user.id {
-                    self.profile = try? await client.getProfile(userId: uid)
+                guard res.profileSaved,
+                      let uid = session?.user.id,
+                      let savedProfile = try await client.getProfile(userId: uid) else {
+                    throw SupabaseError.serverError("Unconfirmed profile save")
                 }
+                self.profile = savedProfile
                 onboardingStep = 3
                 busyLabel = nil
                 Haptics.success()
                 await appendAssistantMessage(
                     ChatMessage(
                         role: .assistant,
-                        text: "✅ \(res.reply)",
+                        text: L10n.t(
+                            "✅ Preferences saved. You can review them in Settings or snap a menu 📸",
+                            ru: "✅ Предпочтения сохранены. Проверь их в настройках или сфотографируй меню 📸",
+                            ko: "✅ 취향을 저장했어요. 설정에서 확인하거나 메뉴판을 찍어 보세요 📸"
+                        ),
                         quickReplies: [sampleMenuQuickReply()],
                         mood: .celebrate
                     )
@@ -470,6 +479,17 @@ final class AppState {
             }
         } catch {
             busyLabel = nil
+            if let questionIndex = onboardingQuestionIndex, onboardingStep == 2,
+               messages.indices.contains(questionIndex), messages.count == questionIndex + 2 {
+                messages.removeLast()
+                messages[questionIndex].quickReplies = onboardingQuickReplies
+                errorBanner = L10n.t(
+                    "We couldn't confirm your preferences were saved. Please try again.",
+                    ru: "Не удалось подтвердить сохранение предпочтений. Попробуй ещё раз.",
+                    ko: "취향이 저장됐는지 확인하지 못했어요. 다시 시도해 주세요."
+                )
+                return
+            }
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,

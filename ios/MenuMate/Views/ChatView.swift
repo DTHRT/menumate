@@ -96,6 +96,7 @@ struct ChatView: View {
                             }
                         }
                         .safeAreaPadding(.top, chatTopPadding)
+                        .clipped()
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
                             isNearBottom: $isNearBottom,
@@ -249,6 +250,18 @@ struct ChatView: View {
                 .animation(.spring(response: 0.34, dampingFraction: 0.86), value: shouldShowStartPhotoCTA)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .alert(
+                L10n.t("Couldn’t confirm save", ru: "Сохранение не подтверждено", ko: "저장 확인 실패"),
+                isPresented: Binding(
+                    get: { appState.errorBanner != nil },
+                    set: { if !$0 { appState.errorBanner = nil } }
+                ),
+                presenting: appState.errorBanner
+            ) { _ in
+                Button(L10n.t("OK", ru: "OK", ko: "확인"), role: .cancel) {}
+            } message: { error in
+                Text(error)
+            }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -596,13 +609,13 @@ struct ChatView: View {
                 .foregroundStyle(Theme.green)
             Text(LocalizedStringKey(L10n.t(
                 "Trying as guest. **Sign up** to sync your taste profile & diary.",
-                ru: "Гостевой режим. **Зарегистрируйся**, чтобы сохранить вкусы и дневник.",
+                ru: "Гостевой режим. **Создай аккаунт**, чтобы сохранить предпочтения и дневник.",
                 ko: "게스트 모드입니다. **가입**하면 취향과 다이어리가 동기화돼요."
             )))
                 .font(.footnote)
                 .foregroundStyle(Theme.textPrimary)
             Spacer(minLength: 4)
-            Button(L10n.t("Sign up", ru: "Войти", ko: "가입")) {
+            Button(L10n.t("Sign up", ru: "Регистрация", ko: "가입")) {
                 Haptics.light()
                 appState.showAuthSheet = true
             }
@@ -1359,6 +1372,7 @@ struct ChatView: View {
                             tint: canSend ? Theme.green : Color(.systemGray3),
                             interactive: true
                         )
+                        .contentShape(Circle())
                 }
                 .disabled(!canSend)
                 .buttonStyle(BouncyButtonStyle(scale: 0.92))
@@ -1644,17 +1658,16 @@ private struct TopProgressiveBlurOverlay: View {
 
             LinearGradient(
                 stops: [
-                    .init(color: Theme.surface.opacity(0.94), location: 0.0),
-                    .init(color: Theme.surface.opacity(0.76), location: 0.48),
-                    .init(color: Theme.surface.opacity(0.28), location: 0.78),
+                    .init(color: Theme.surface, location: 0.0),
+                    .init(color: Theme.surface, location: 0.72),
+                    .init(color: Theme.surface.opacity(0.28), location: 0.88),
                     .init(color: Theme.surface.opacity(0.0), location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         }
-        .frame(height: 118)
-        .ignoresSafeArea(edges: .top)
+        .frame(height: 92)
         .allowsHitTesting(false)
     }
 }
