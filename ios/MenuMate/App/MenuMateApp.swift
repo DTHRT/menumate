@@ -34,6 +34,7 @@ struct RootTabView: View {
     var body: some View {
         TabView(selection: $appState.selectedTab) {
             ChatView(appState: appState)
+                .id(appState.activeChatID)
                 .tabItem {
                     Label(appState.selectedMascot.displayName, systemImage: "bubble.left")
                 }
@@ -102,13 +103,20 @@ struct RootTabView: View {
         }
         .overlay {
             if appState.showMenuPhotoSheet {
+                let chatID = appState.activeChatID
                 MenuPhotoAttachmentOverlay(
                     isPresented: $appState.showMenuPhotoSheet,
                     onImagePicked: { image in
-                        Task { await appState.scanMenu(image: image) }
+                        Task {
+                            guard appState.activeChatID == chatID else { return }
+                            await appState.scanMenu(image: image)
+                        }
                     },
                     onSampleMenu: {
-                        Task { await appState.scanSampleMenu() }
+                        Task {
+                            guard appState.activeChatID == chatID else { return }
+                            await appState.scanSampleMenu()
+                        }
                     }
                 )
                 .zIndex(999)

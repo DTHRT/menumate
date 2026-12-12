@@ -470,6 +470,7 @@ struct MenuPhotoAttachmentOverlay: View {
     @State private var camera = LiveCameraController()
     @State private var photos = RecentPhotosModel()
     @State private var isSheetVisible = false
+    @State private var isDismissing = false
     @State private var isSheetExpanded = false
     @State private var dragOffset: CGFloat = 0
     @State private var loadingAssetId: String?
@@ -577,7 +578,7 @@ struct MenuPhotoAttachmentOverlay: View {
                     .scrollIndicators(.hidden)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: max(260, targetHeight - max(0, dragOffset)))
+                .frame(height: max(260, targetHeight))
                 .background(Color(.systemBackground))
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
                 .shadow(color: .black.opacity(0.18), radius: 22, y: -4)
@@ -992,18 +993,13 @@ struct MenuPhotoAttachmentOverlay: View {
     // MARK: - Actions & Gestures
 
     private var sheetDragGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("photoSheetRoot"))
             .onChanged { value in
-                guard !isCameraFullScreen else { return }
-                let dy = value.translation.height
-                if dy < 0 && !isSheetExpanded {
-                    dragOffset = dy * 0.45
-                } else {
-                    dragOffset = dy
-                }
+                guard !isCameraFullScreen, !isDismissing else { return }
+                dragOffset = max(0, value.translation.height)
             }
             .onEnded { value in
-                guard !isCameraFullScreen else { return }
+                guard !isCameraFullScreen, !isDismissing else { return }
                 let dy = value.translation.height
                 let velocity = value.predictedEndTranslation.height - dy
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
@@ -1071,18 +1067,22 @@ struct MenuPhotoAttachmentOverlay: View {
     }
 
     private func deliverImage(_ image: UIImage) {
+        guard isSheetVisible else { return }
         dismissOverlay {
             onImagePicked(image)
         }
     }
 
     private func dismissOverlay(completion: (() -> Void)? = nil) {
+        guard !isDismissing else { return }
+        isDismissing = true
         withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
             showFullScreenControls = false
             isCameraFullScreen = false
             isSheetVisible = false
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+            guard isPresented else { return }
             isPresented = false
             completion?()
         }
