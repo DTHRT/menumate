@@ -144,7 +144,7 @@ struct ChatView: View {
                             .padding(.trailing, 18)
                             .padding(.bottom, 12)
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
-                            .accessibilityLabel("Scroll to latest message")
+                            .accessibilityLabel(L10n.t("Scroll to latest message", ru: "К последнему сообщению", ko: "최신 메시지로 이동"))
                         }
                     }
                         .animation(.easeOut(duration: 0.2), value: isNearBottom)
@@ -191,7 +191,7 @@ struct ChatView: View {
                                 mascotHeaderLabel(showsChevron: true)
                             }
                             .buttonStyle(BouncyButtonStyle(scale: 0.94))
-                            .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
+                            .accessibilityLabel(L10n.t("Switch mascot (\(appState.selectedMascot.displayName))", ru: "Сменить компаньона (\(appState.selectedMascot.displayName))", ko: "캐릭터 변경 (\(appState.selectedMascot.displayName))"))
                         } else {
                             mascotHeaderLabel(showsChevron: false)
                         }
@@ -211,7 +211,7 @@ struct ChatView: View {
                                         .mmGlassCircle(interactive: true)
                                 }
                                 .buttonStyle(BouncyButtonStyle(scale: 0.92))
-                                .accessibilityLabel("New chat")
+                                .accessibilityLabel(L10n.t("New chat", ru: "Новый чат", ko: "새 채팅"))
                             }
                         }
                     }
@@ -584,11 +584,15 @@ struct ChatView: View {
             Image(systemName: "sparkles")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.green)
-            Text("Trying as guest. **Sign up** to sync your taste profile & diary.")
+            Text(LocalizedStringKey(L10n.t(
+                "Trying as guest. **Sign up** to sync your taste profile & diary.",
+                ru: "Гостевой режим. **Зарегистрируйся**, чтобы сохранить вкусы и дневник.",
+                ko: "게스트 모드입니다. **가입**하면 취향과 다이어리가 동기화돼요."
+            )))
                 .font(.footnote)
                 .foregroundStyle(Theme.textPrimary)
             Spacer(minLength: 4)
-            Button("Sign up") {
+            Button(L10n.t("Sign up", ru: "Войти", ko: "가입")) {
                 Haptics.light()
                 appState.showAuthSheet = true
             }
@@ -689,7 +693,7 @@ struct ChatView: View {
                             appState.showServer = ShowServerSelection(dish: serveDish, language: message.serveLang)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Label("SHOW THE SERVER", systemImage: "hand.raised.fill")
+                                Label(L10n.t("SHOW THE SERVER", ru: "ПОКАЗАТЬ ОФИЦИАНТУ", ko: "직원에게 보여주기"), systemImage: "hand.raised.fill")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(Theme.mintGlow)
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -760,12 +764,13 @@ struct ChatView: View {
                     GlassGroup(spacing: 8) {
                         FlowLayout(spacing: 8) {
                             ForEach(replies, id: \.self) { chip in
+                                let label = localizedQuickReply(chip)
                                 Button {
                                     Haptics.light()
                                     isAutoScrollEnabled = true
-                                    Task { await appState.sendMessage(chip) }
+                                    Task { await appState.sendMessage(label) }
                                 } label: {
-                                    Text(chip)
+                                    Text(label)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Theme.greenDark)
                                         .padding(.horizontal, 14)
@@ -892,7 +897,7 @@ struct ChatView: View {
                     .background(Color.black.opacity(0.06), in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Clear selection")
+            .accessibilityLabel(L10n.t("Clear selection", ru: "Очистить выбор", ko: "선택 초기화"))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(L10n.t(
@@ -1090,7 +1095,9 @@ struct ChatView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(isChecked ? "Deselect \(dish.englishName)" : "Select \(dish.englishName)")
+                            .accessibilityLabel(isChecked
+                                ? L10n.t("Deselect \(dish.displayName)", ru: "Снять выбор: \(dish.displayName)", ko: "\(dish.displayName) 선택 해제")
+                                : L10n.t("Select \(dish.displayName)", ru: "Выбрать: \(dish.displayName)", ko: "\(dish.displayName) 선택"))
 
                             Button {
                                 Haptics.light()
@@ -1108,7 +1115,7 @@ struct ChatView: View {
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(alignment: .firstTextBaseline) {
-                                            Text(dish.englishName)
+                                            Text(dish.displayName)
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(Theme.textPrimary)
                                                 .lineLimit(1)
@@ -1143,7 +1150,14 @@ struct ChatView: View {
                                         .foregroundStyle(Theme.textSecondary)
 
                                         if !hit.isEmpty {
-                                            Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
+                                            Label(
+                                                L10n.t(
+                                                    "Contains \(hit.joined(separator: ", ").lowercased())",
+                                                    ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
+                                                    ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                                ),
+                                                systemImage: "exclamationmark.triangle.fill"
+                                            )
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.red)
                                         } else if let dietWarn {
@@ -1251,20 +1265,20 @@ struct ChatView: View {
                         Button {
                             showCamera = true
                         } label: {
-                            Label("Take Menu Photo", systemImage: "camera")
+                            Label(L10n.t("Take Menu Photo", ru: "Сфотографировать меню", ko: "메뉴판 촬영"), systemImage: "camera")
                         }
                     }
                     Button {
                         showPhotoPicker = true
                     } label: {
-                        Label("Choose from Photos", systemImage: "photo.on.rectangle")
+                        Label(L10n.t("Choose from Photos", ru: "Выбрать из галереи", ko: "사진에서 선택"), systemImage: "photo.on.rectangle")
                     }
                     Button {
                         Haptics.medium()
                         isAutoScrollEnabled = true
                         Task { await appState.scanSampleMenu() }
                     } label: {
-                        Label("Try Sample Korean Menu", systemImage: "sparkles")
+                        Label(L10n.t("Try Sample Korean Menu", ru: "Пример корейского меню", ko: "샘플 한국 메뉴 체험"), systemImage: "sparkles")
                     }
                 } label: {
                     Image(systemName: "camera")
@@ -1277,7 +1291,7 @@ struct ChatView: View {
                         )
                 }
                 .disabled(appState.onboardingStep != 3 || appState.busyLabel != nil)
-                .accessibilityLabel("Scan or attach menu photo")
+                .accessibilityLabel(L10n.t("Scan or attach menu photo", ru: "Сфотографировать или прикрепить меню", ko: "메뉴 사진 촬영 또는 첨부"))
 
                 TextField(
                     appState.onboardingStep == 3
@@ -1315,8 +1329,22 @@ struct ChatView: View {
                 }
                 .disabled(!canSend)
                 .buttonStyle(BouncyButtonStyle(scale: 0.92))
-                .accessibilityLabel("Send")
+                .accessibilityLabel(L10n.t("Send", ru: "Отправить", ko: "보내기"))
             }
+        }
+    }
+
+    /// Maps previously persisted default English quick-reply chips into the active UI language.
+    private func localizedQuickReply(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "try a sample korean menu":
+            return L10n.t("Try a sample Korean menu", ru: "Попробовать пример корейского меню", ko: "샘플 한국 메뉴 체험하기")
+        case "other options":
+            return L10n.t("Other options", ru: "Другие варианты", ko: "다른 메뉴 보기")
+        case "soup":
+            return L10n.t("Soup", ru: "Суп", ko: "국물 요리")
+        default:
+            return raw
         }
     }
 
@@ -1412,7 +1440,7 @@ private struct DishPicksCarouselView: View {
                         .frame(width: cardWidth, height: 158)
                         .clipped()
 
-                    Text("#\(rank + 1) Pick")
+                    Text(L10n.t("#\(rank + 1) Pick", ru: "Выбор #\(rank + 1)", ko: "추천 #\(rank + 1)"))
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -1436,7 +1464,7 @@ private struct DishPicksCarouselView: View {
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(dish.englishName)
+                        Text(dish.displayName)
                             .font(.headline.weight(.bold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
@@ -1454,14 +1482,21 @@ private struct DishPicksCarouselView: View {
                         Text("·")
                         PeppersView(level: dish.spice)
                         if let kcal = dish.kcal {
-                            Text("· ~\(kcal) kcal")
+                            Text(L10n.t("· ~\(kcal) kcal", ru: "· ~\(kcal) ккал", ko: "· ~\(kcal) kcal"))
                         }
                     }
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
 
                     if !hit.isEmpty {
-                        Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
+                        Label(
+                            L10n.t(
+                                "Contains \(hit.joined(separator: ", ").lowercased())",
+                                ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
+                                ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                            ),
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.red)
                     }

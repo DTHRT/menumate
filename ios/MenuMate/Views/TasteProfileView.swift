@@ -272,32 +272,41 @@ struct TasteProfileView: View {
                     .disabled(isSaving)
                 }
 
-                Section("Account") {
+                Section(L10n.t("Account", ru: "Аккаунт", ko: "계정")) {
                     if appState.isGuest {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Guest session")
+                                Text(L10n.t("Guest session", ru: "Гостевой режим", ko: "게스트 세션"))
                                     .font(.subheadline.weight(.semibold))
-                                Text("Sign up to keep your taste profile across devices.")
+                                Text(L10n.t(
+                                    "Sign up to keep your taste profile across devices.",
+                                    ru: "Зарегистрируйся, чтобы синхронизировать вкусы на всех устройствах.",
+                                    ko: "가입하면 여러 기기에서 취향 프로필을 동기화할 수 있어요."
+                                ))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Sign up") {
+                            Button(L10n.t("Sign up", ru: "Войти", ko: "가입")) {
                                 Haptics.light()
                                 appState.showAuthSheet = true
                             }
                             .mmProminentGlassButton()
                         }
                     } else {
-                        LabeledContent("Email", value: appState.session?.user.email ?? "Signed in")
+                        LabeledContent(
+                            L10n.t("Email", ru: "Почта", ko: "이메일"),
+                            value: appState.session?.user.email ?? L10n.t("Signed in", ru: "Выполнен вход", ko: "로그인됨")
+                        )
                     }
 
                     Button(role: .destructive) {
                         Haptics.warning()
                         Task { await appState.signOutAndRestartGuest() }
                     } label: {
-                        Text(appState.isGuest ? "Reset guest session" : "Sign out")
+                        Text(appState.isGuest
+                             ? L10n.t("Reset guest session", ru: "Сбросить гостевую сессию", ko: "게스트 세션 초기화")
+                             : L10n.t("Sign out", ru: "Выйти", ko: "로그아웃"))
                     }
                 }
             }
@@ -305,6 +314,9 @@ struct TasteProfileView: View {
             .background(AmbientGreenBackdrop())
             .navigationTitle(L10n.t("Settings", ru: "Настройки", ko: "설정"))
             .onAppear(perform: syncFromProfile)
+            .onChange(of: L10n.shared.language) { _, _ in
+                appState.refreshLocalizedChrome()
+            }
             .task(id: appState.profile) {
                 syncFromProfile()
             }

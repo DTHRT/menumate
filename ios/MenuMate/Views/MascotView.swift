@@ -203,7 +203,11 @@ struct MascotView: View {
         .onChange(of: character) { _, _ in
             triggerBounce()
         }
-        .accessibilityLabel("\(character.displayName) the \(character.species.lowercased())")
+        .accessibilityLabel(L10n.t(
+            "\(character.displayName) the \(character.species.lowercased())",
+            ru: "\(character.displayName) — \(character.species.lowercased())",
+            ko: "\(character.displayName) (\(character.species))"
+        ))
     }
 
     @MainActor
