@@ -56,7 +56,7 @@ struct MascotView: View {
         let base = bounceScale * (animated && isBreathing && mood != .walk && mood != .inspect ? 1.025 : 1.0)
         if mood == .walk {
             let planted = (walkBeat % 2 == 0)
-            return base * (planted ? 1.05 : 0.95) * walkMirrorX
+            return base * (planted ? 1.05 : 0.95)
         }
         return base
     }
@@ -144,6 +144,8 @@ struct MascotView: View {
                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 12, y: 5)
             }
         }
+        .scaleEffect(x: walkMirrorX, y: 1.0)
+        .animation(nil, value: walkMirrorX)
         .scaleEffect(x: dynamicScaleX, y: dynamicScaleY, anchor: .bottom)
         .rotationEffect(.degrees(dynamicRotation), anchor: .bottom)
         .offset(y: dynamicOffsetY)

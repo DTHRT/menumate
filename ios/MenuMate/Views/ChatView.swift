@@ -16,6 +16,7 @@ struct ChatView: View {
     @State private var lastStreamScrollAt: Date = .distantPast
     @State private var companionHasArrived = false
     @State private var companionTargetId: String?
+    @State private var companionMessageIndex: Int = 0
     @State private var companionX: CGFloat = -84
     @State private var companionY: CGFloat = 180
     @State private var companionHopY: CGFloat = 0
@@ -63,8 +64,8 @@ struct ChatView: View {
                                         .padding(.horizontal, 16)
                                 }
 
-                                ForEach(appState.messages) { message in
-                                    messageRow(message)
+                                ForEach(Array(appState.messages.enumerated()), id: \.element.id) { idx, message in
+                                    messageRow(message, index: idx)
                                         .id(message.id)
                                 }
 
@@ -79,7 +80,7 @@ struct ChatView: View {
                                     .id("bottom-anchor")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 96)
+                            .padding(.top, 64)
                         }
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
@@ -190,32 +191,25 @@ struct ChatView: View {
                             Haptics.light()
                             appState.showMascotPicker = true
                         } label: {
-                            VStack(spacing: 3) {
-                                MascotView(
-                                    character: appState.selectedMascot,
-                                    mood: headerMood,
-                                    size: 54,
-                                    animated: true,
-                                    shape: .plain
-                                )
-                                .shadow(color: Theme.greenDark.opacity(0.14), radius: 6, y: 2)
-
-                                HStack(spacing: 3) {
-                                    Text(appState.selectedMascot.displayName)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(Theme.textSecondary.opacity(0.75))
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 3)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Color.white.opacity(0.7), lineWidth: 0.75)
-                                )
+                            HStack(spacing: 6) {
+                                Image(systemName: "pawprint.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Theme.greenDark)
+                                Text(appState.selectedMascot.displayName)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(Theme.textSecondary.opacity(0.75))
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.75), lineWidth: 0.85)
+                            )
+                            .shadow(color: Theme.greenDark.opacity(0.08), radius: 8, y: 2)
                         }
                         .buttonStyle(BouncyButtonStyle(scale: 0.94))
                         .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
@@ -279,10 +273,18 @@ struct ChatView: View {
         let visible = anchors.filter { $0.minY >= topBound - 36 && $0.minY <= bottomBound + 24 }
         guard !visible.isEmpty else { return }
 
-        // If a menu photo was just sent and is currently being read, walk right up to the photo and inspect it!
+        // Only inspect a photo when it is the ACTIVE scan (the latest message in chat is that photo!)
+        let activeScanPhotoId: String? = {
+            guard appState.busyLabel != nil,
+                  let lastMsg = appState.messages.last,
+                  lastMsg.role == .user,
+                  lastMsg.imageJPEG != nil else { return nil }
+            return "photo-\(lastMsg.id)"
+        }()
+
         let target: CompanionAnchor
-        if appState.busyLabel != nil,
-           let photoAnchor = visible.last(where: { $0.isPhoto }) {
+        if let activePhotoId = activeScanPhotoId,
+           let photoAnchor = visible.first(where: { $0.id == activePhotoId }) {
             target = photoAnchor
         } else if appState.busyLabel != nil,
                   let busy = visible.first(where: { $0.id == "busy-indicator" }) {
@@ -304,6 +306,7 @@ struct ChatView: View {
         if !companionHasArrived {
             companionHasArrived = true
             companionTargetId = target.id
+            companionMessageIndex = target.messageIndex
             companionStandingMood = target.mood
             companionY = clampedY
             companionX = -82
@@ -341,20 +344,28 @@ struct ChatView: View {
             return
         }
 
-        // Switching to a new target!
-        let distance = abs(clampedY - companionY)
+        // Switching to a new target — always clean up any in-flight landing/parked plane first!
+        let viewportDistance = abs(clampedY - companionY)
+        let messageJump = abs(target.messageIndex - companionMessageIndex)
         companionTargetId = target.id
+        companionMessageIndex = target.messageIndex
         companionStandingMood = target.mood
         companionMoveTask?.cancel()
         companionScanTask?.cancel()
+        if parkedPlaneVisible {
+            parkedPlaneVisible = false
+            parkedPlaneOpacity = 0
+        }
+        companionHopY = 0
+        companionLandingSquashY = 1.0
         withAnimation(.easeOut(duration: 0.2)) {
             companionScanOffsetY = 0
         }
 
         if target.isPhoto {
-            // Walk right up beside the menu photo, then carefully read it line by line with magnifying glass!
+            // Walk right up beside the active menu photo, then carefully read it line by line with magnifying glass!
             companionMode = .walking
-            let walkSecs = min(1.05, max(0.65, Double(distance + abs(desiredX - companionX)) / 240.0))
+            let walkSecs = min(1.05, max(0.65, Double(viewportDistance + abs(desiredX - companionX)) / 240.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
@@ -364,7 +375,7 @@ struct ChatView: View {
                 guard !Task.isCancelled else { return }
                 startPhotoInspection()
             }
-        } else if distance > 220 {
+        } else if messageJump >= 3 || viewportDistance > 200 {
             // Far scroll -> slower, readable airplane glide, touchdown bounce, visible climb-out from open cockpit, then walk!
             companionMode = .flying
             parkedPlaneVisible = false
@@ -437,7 +448,7 @@ struct ChatView: View {
         } else {
             // Nearby message -> natural-paced multi-step walk so alternating paws & weight transfer are clearly visible!
             companionMode = .walking
-            let walkSecs = min(1.10, max(0.72, Double(distance) / 210.0))
+            let walkSecs = min(1.10, max(0.72, Double(viewportDistance) / 210.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
@@ -518,7 +529,7 @@ struct ChatView: View {
     // MARK: - Message Row
 
     @ViewBuilder
-    private func messageRow(_ message: ChatMessage) -> some View {
+    private func messageRow(_ message: ChatMessage, index: Int) -> some View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 52)
@@ -542,6 +553,7 @@ struct ChatView: View {
                                             id: "photo-\(message.id)",
                                             minY: geo.frame(in: .named("chat-stage")).minY,
                                             mood: .inspect,
+                                            messageIndex: index,
                                             isPhoto: true
                                         )
                                     ]
@@ -577,7 +589,8 @@ struct ChatView: View {
                                         CompanionAnchor(
                                             id: message.id,
                                             minY: geo.frame(in: .named("chat-stage")).minY,
-                                            mood: mood
+                                            mood: mood,
+                                            messageIndex: index
                                         )
                                     ]
                                 )
@@ -815,7 +828,8 @@ struct ChatView: View {
                                 CompanionAnchor(
                                     id: "busy-indicator",
                                     minY: geo.frame(in: .named("chat-stage")).minY,
-                                    mood: .think
+                                    mood: .think,
+                                    messageIndex: appState.messages.count
                                 )
                             ]
                         )
@@ -1170,7 +1184,7 @@ private struct TopProgressiveBlurOverlay: View {
                 endPoint: .bottom
             )
         }
-        .frame(height: 158)
+        .frame(height: 118)
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)
     }
@@ -1182,6 +1196,7 @@ private struct CompanionAnchor: Equatable {
     let id: String
     let minY: CGFloat
     let mood: MascotMood
+    var messageIndex: Int = 0
     var isPhoto: Bool = false
 }
 
