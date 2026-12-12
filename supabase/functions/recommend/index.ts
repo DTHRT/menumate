@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { offlineRepick, samplePicks } from "./fallback.ts";
 import { enrichDishSafety, filterSafePicks } from "./diet.ts";
+import { verifyDishesAgainstOcr } from "./grounding.ts";
 import { dishImage, drainPendingImages, generateMissingForDishes } from "./images.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -45,25 +46,27 @@ async function addImages(picks: { index: number; wiki_title?: string; image?: st
 }
 
 const SYSTEM = `You are MenuMate, a strict food & allergy expert who reads restaurant menus in any language.
-Read EVERY SINGLE ITEM on the menu photo — including mains/meat/BBQ, add-ons/extras, appetizers, side dishes, soups/noodles, desserts, soft drinks, AND all alcoholic drinks (soju, beer, draft beer, distilled soju, makgeolli, wine, cocktails, etc.). NEVER skip beverages, alcohol, add-ons, or side items!
+STRICT PHOTO GROUNDING (NEVER VIOLATE):
+- Read ONLY items and prices that are literally printed on the photo. NEVER invent, guess, or complete a menu from templates or typical restaurant items.
+- Include every item printed on the photo (mains, add-ons, starters, sides, soups, desserts, non-alcoholic drinks, alcoholic drinks), ONLY if actually printed on the photo. If a category (such as alcohol, desserts, or soups) is not printed on the photo, output ZERO items in that category.
+- ROTATED OR UNREADABLE PHOTO: If the photo is blurry, cut off, too dark, rotated/sideways beyond reliable reading, or not a menu, DO NOT GUESS. Return {"unreadable":true,"unreadable_reason":"short reason","restaurant_language":"","currency":"","country":"","menu_notes":[],"dishes":[],"top_picks":[]}.
 Respond with JSON only, shaped exactly like:
-{"restaurant_language":"Korean","currency":"KRW","menu_notes":["Self-bar fee: 2,000 KRW (elementary school & up)"],"dishes":[{"original_name":"","english_name":"","localized_name":"","description":"<=10 words on what it is (include promo/discount note if any)","category":"mains","portion":"700g (2-3 servings)","spice":0,"price":"29,400","kcal":450,"allergens":["Shellfish"],"contains":["seafood"]}],
-"country":"South Korea",
-"top_picks":[{"index":0,"reason":"<=10 words why this fits this user","ingredients":["tofu","zucchini","soybean paste"],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"Doenjang-jjigae"}]}
+{"unreadable":false,"unreadable_reason":"","restaurant_language":"<language>","currency":"<ISO currency>","menu_notes":[],"dishes":[{"original_name":"","english_name":"","localized_name":"","description":"<=10 words on what it is (include promo/discount note if any)","category":"mains","portion":"","spice":0,"price":"","kcal":450,"allergens":[],"contains":[]}],
+"country":"<country>",
+"top_picks":[{"index":0,"reason":"<=10 words why this fits this user","ingredients":[],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":""}]}
 Rules:
 - category MUST be one of: "mains", "appetizers", "sides", "addons", "soups", "desserts", "drinks", "alcohol", "sets", "other".
-  - Put BBQ/meat/main entrees in "mains"; extra meat/toppings/add-ons (e.g. 고기추가) in "addons"; starters/small plates in "appetizers"; rice/noodles/side dishes (e.g. 사이드메뉴, 공기밥, 냉면) in "sides"; stews/soups in "soups"; non-alcoholic beverages (soda, tonic, juice, tea, coffee, 음료) in "drinks"; beer, soju, makgeolli, wine, spirits (주류, 생맥주, 증류식 소주) in "alcohol".
 - MULTI-SIZE & SLASH ITEMS:
-  - If a card lists two distinct sizes/weights with separate prices (e.g. 1kg 37,000 and 700g 29,400), output a separate entry for each size with "portion" set (e.g. "1kg (3-4 servings)" and "700g (2-3 servings)") so the user can pick the exact size to order.
-  - If an item combines two choices with a slash (e.g. "소주 / 맥주 5,000" or "물냉면 / 비빔냉면 5,700"), split them into separate selectable items with the same price so the server knows which one is ordered.
-  - If a price shows a discount/sale (e.g. 9,700 -> 7,700), put the active sale price in "price" and note the original price in "description".
-- menu_notes: array of short restaurant-wide notices printed on the menu (e.g. table/self-bar fees, minimum orders, "3+1" promos), or [] if none.
-- portion: weight, serving count, or volume if printed (e.g. "200g", "1kg (3-4 servings)", "1 glass"), else "".
-- spice is 0 (none) to 3 (very hot). price is the text as printed, or "" if none. kcal is your integer estimate for one serving (0 or estimate for drinks).
+  - If a printed entry lists two distinct sizes/weights with separate prices, output a separate entry for each printed size with "portion" set so the user can pick the exact size to order.
+  - If a printed entry combines two choices with a slash at the same price, split them into separate selectable items with the same printed price.
+  - If a printed price shows a discount/sale, put the active sale price in "price" and note the original price in "description".
+- menu_notes: array of short restaurant-wide notices literally printed on the menu, or [] if none.
+- portion: weight, serving count, or volume ONLY if printed on the photo, else "".
+- spice is 0 (none) to 3 (very hot). price is the exact price printed on the photo, or "" if none is printed. kcal is your integer estimate for one serving (0 or estimate for drinks).
 - allergens: subset of [Peanuts, Tree nuts, Shellfish, Fish, Dairy, Eggs, Gluten, Soy, Sesame], else [].
 - contains: subset of [pork, beef, chicken, meat, seafood, dairy, egg] accurately tagging animal products in the dish (including meat broths!), else [].
 - STRICT DIET & ALLERGEN SAFETY: NEVER pick any dish that breaks the user's diet (Vegetarian/Vegan = zero meat/chicken/pork/beef/seafood/meat-broth; Halal/No pork = zero pork; No beef = zero beef; Pescatarian = zero meat/poultry) or contains their allergens or dislikes or exceeds their spice tolerance.
-- top_picks has up to 3 FOOD dishes (avoid picking plain drinks/alcohol unless the menu only has drinks) — return FEWER (2, 1, or 0) if fewer dishes strictly fit the user's diet & allergies! Never pad with unsafe dishes.
+- top_picks has up to 3 FOOD dishes from the photo (avoid picking plain drinks/alcohol unless the menu only has drinks) — return FEWER (2, 1, or 0) if fewer dishes strictly fit the user's diet & allergies! Never pad with unsafe dishes.
 - wiki_title is the exact English Wikipedia article title for the dish.`;
 
 export function buildScanLangNote(userLanguage: string): string {
@@ -184,8 +187,11 @@ Deno.serve(async (req) => {
       return json({ scan_id: scan.id, result, intro });
     }
 
-    const { path, sample, user_language = "" } = body;
+    const { path, sample, user_language = "", ocr_lines = [] } = body;
     const scanLangNote = buildScanLangNote(user_language);
+    const cleanedOcrLines = Array.isArray(ocr_lines)
+      ? ocr_lines.map((l: unknown) => String(l ?? "").trim()).filter(Boolean).slice(0, 250)
+      : [];
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
@@ -205,6 +211,9 @@ Deno.serve(async (req) => {
       dislikes: profile?.dislikes ?? [],
       recently_ordered: (orders ?? []).map((o) => o.english_name || o.dish_name),
     };
+    const ocrNote = cleanedOcrLines.length >= 3
+      ? `\nVerified OCR lines extracted from the photo (use ONLY to confirm printed spelling and prices; never invent dishes not present on the photo):\n${cleanedOcrLines.join(" | ")}`
+      : "";
 
     const ai = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -212,13 +221,13 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: "gpt-4o",
         response_format: { type: "json_object" },
-        temperature: 0.25,
+        temperature: 0,
         messages: [
           { role: "system", content: scanLangNote ? `${SYSTEM}${scanLangNote}` : SYSTEM },
           {
             role: "user",
             content: [
-              { type: "text", text: `User profile: ${JSON.stringify(prefs)}` },
+              { type: "text", text: `User profile: ${JSON.stringify(prefs)}${ocrNote}` },
               { type: "image_url", image_url: { url: `data:${mime};base64,${b64}`, detail: "high" } },
             ],
           },
@@ -234,6 +243,13 @@ Deno.serve(async (req) => {
       if (!sample) return json({ error: "MenuMate's menu reader is temporarily unavailable. Try the sample Korean menu for now." }, 503);
       result = samplePicks(profile, (orders ?? []).map((o: { dish_name?: string; english_name?: string }) => `${o.dish_name ?? ""} ${o.english_name ?? ""}`));
     }
+    if (result?.unreadable === true) {
+      return json({
+        unreadable: true,
+        unreadable_reason: String(result.unreadable_reason ?? "unreadable"),
+        result: { ...result, dishes: [], top_picks: [], unreadable: true },
+      });
+    }
     result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) =>
       normalizeDishLocalization(
         enrichDishSafety({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] }),
@@ -246,6 +262,20 @@ Deno.serve(async (req) => {
       result.dishes,
       profile,
     ).slice(0, 3);
+
+    // Deterministic OCR grounding guard: never return hallucinated dishes or prices.
+    if (!sample && cleanedOcrLines.length >= 3) {
+      const grounding = verifyDishesAgainstOcr(result.dishes, result.top_picks, cleanedOcrLines);
+      if (grounding.unreliable) {
+        return json({
+          unreadable: true,
+          unreadable_reason: "ocr_mismatch",
+          result: { ...result, dishes: [], top_picks: [], unreadable: true, unreadable_reason: "ocr_mismatch" },
+        });
+      }
+      result.dishes = grounding.dishes;
+      result.top_picks = grounding.top_picks;
+    }
 
     await addImages(result.top_picks, result.dishes);
 

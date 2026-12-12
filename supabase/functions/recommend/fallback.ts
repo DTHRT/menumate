@@ -10,6 +10,9 @@ export function offlineRepick(dishes: any[], profile: UserProfile, request: stri
   const syn: Record<string, string> = {
     суп: "soup stew jjigae tang guk",
     soup: "soup stew jjigae tang guk",
+    국물: "soup stew jjigae tang guk",
+    수프: "soup stew jjigae tang guk",
+    찌개: "soup stew jjigae tang guk",
     лапш: "noodle naengmyeon japchae",
     noodle: "noodle naengmyeon japchae",
     мяс: "meat pork beef chicken",
@@ -20,11 +23,17 @@ export function offlineRepick(dishes: any[], profile: UserProfile, request: stri
     курин: "chicken",
     веге: "vegetable tofu",
   };
-  const req = request.toLowerCase();
-  const words = [
-    ...req.split(/[^a-zа-я]+/).filter((w) => w.length > 2),
-    ...Object.entries(syn).filter(([k]) => req.includes(k)).flatMap(([, v]) => v.split(" ")),
-  ];
+  const req = request.trim().toLowerCase();
+  const isGenericOther =
+    !req ||
+    req === "different dishes" ||
+    /^(other(\s+options|\s+dishes)?|different(\s+options|\s+dishes)?|more\s+options|something\s+else|другие(\s+варианты|\s+блюда)?|другое|ещ[её]\s+варианты|покажи\s+другое|что-?нибудь\s+другое|다른\s*(메뉴(\s*보기)?|옵션|요리))$/.test(req);
+  const words = isGenericOther
+    ? []
+    : [
+        ...req.split(/[^a-zа-яё가-힣]+/i).filter((w) => w.length > 2),
+        ...Object.entries(syn).filter(([k]) => req.includes(k)).flatMap(([, v]) => v.split(" ")),
+      ];
 
   const eligible = dishes
     .map((d, index) => ({ index, d }))
@@ -42,7 +51,7 @@ export function offlineRepick(dishes: any[], profile: UserProfile, request: stri
         score: hits * 25 + (spiceOk ? 40 : 0) - (exclude.includes(index) ? 100 : 0),
       };
     })
-    .filter((item) => (words.length > 0 && req !== "different dishes" ? item.hits > 0 : !exclude.includes(item.index)))
+    .filter((item) => (words.length > 0 ? item.hits > 0 : !exclude.includes(item.index)))
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
 

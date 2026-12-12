@@ -1,0 +1,171 @@
+// Deterministic OCR grounding verifier for menu scans.
+// Removes dishes whose names do not appear in the photo's OCR text, clears fabricated prices,
+// remaps top_picks indices, and flags unreliable/hallucinated scans so the app asks to retake.
+
+export interface GroundingOutcome<D = Record<string, unknown>, P = Record<string, unknown>> {
+  dishes: D[];
+  top_picks: P[];
+  removed_dishes: number;
+  cleared_prices: number;
+  unreliable: boolean;
+}
+
+export function normalizeGroundingText(raw: string): string {
+  return String(raw || "")
+    .replace(/\([^)]*\)/g, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function normalizePriceNumber(raw: string): string | null {
+  const digitsOnly = raw.replace(/\D/g, "");
+  if (!digitsOnly) return null;
+  const dotIdx = raw.lastIndexOf(".");
+  if (dotIdx !== -1 && raw.length - dotIdx <= 3) {
+    return raw.replace(/,/g, "");
+  }
+  return digitsOnly;
+}
+
+function extractOcrPriceTokens(lines: string[]): Set<string> {
+  const out = new Set<string>();
+  const re = /\d+(?:[.,]\d+)*/g;
+  for (const line of lines) {
+    for (const m of line.matchAll(re)) {
+      const norm = normalizePriceNumber(m[0]);
+      if (norm) out.add(norm);
+    }
+  }
+  return out;
+}
+
+function isPriceGrounded(price: string, ocrPrices: Set<string>, compactOcrDigits: string): boolean {
+  const matches = [...String(price || "").matchAll(/\d+(?:[.,]\d+)*/g)];
+  if (!matches.length) return true;
+  for (const m of matches) {
+    const norm = normalizePriceNumber(m[0]);
+    if (!norm) continue;
+    if (ocrPrices.has(norm)) return true;
+    const digitsOnly = norm.replace(/\D/g, "");
+    if (digitsOnly.length >= 3 && compactOcrDigits.includes(digitsOnly)) return true;
+  }
+  return false;
+}
+
+function isDishGrounded(
+  dish: Record<string, unknown>,
+  fullNormalizedOcr: string,
+  compactOcr: string,
+  normalizedLines: string[],
+): boolean {
+  const candidates = [
+    typeof dish.original_name === "string" ? dish.original_name : "",
+    typeof dish.english_name === "string" ? dish.english_name : "",
+  ]
+    .map(normalizeGroundingText)
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    const compact = candidate.replace(/\s+/g, "");
+    if (compact.length < 2) continue;
+
+    if (compactOcr.includes(compact) || fullNormalizedOcr.includes(candidate)) {
+      return true;
+    }
+
+    const tokens = candidate.split(" ").filter((t) => t.length >= 2);
+    if (tokens.length >= 2) {
+      const matched = tokens.filter((t) => compactOcr.includes(t)).length;
+      if (matched * 2 >= tokens.length) return true;
+    }
+
+    if (compact.length >= 3) {
+      const targetChars = [...compact];
+      for (const line of normalizedLines) {
+        const compactLine = line.replace(/\s+/g, "");
+        if (compactLine.length < 2) continue;
+        const lineSet = new Set([...compactLine]);
+        const overlap = targetChars.filter((c) => lineSet.has(c)).length;
+        if (
+          overlap / targetChars.length >= 0.72 &&
+          Math.abs(compactLine.length - compact.length) <= Math.max(3, Math.floor(compact.length / 2))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function verifyDishesAgainstOcr<
+  D extends Record<string, unknown>,
+  P extends Record<string, unknown>,
+>(dishes: D[], topPicks: P[], ocrLines: string[]): GroundingOutcome<D, P> {
+  const cleanedLines = Array.isArray(ocrLines)
+    ? ocrLines.map((l) => String(l || "").trim()).filter(Boolean).slice(0, 250)
+    : [];
+  const normalizedLines = cleanedLines.map(normalizeGroundingText).filter(Boolean);
+  const fullNormalizedOcr = normalizedLines.join(" ");
+  const compactOcr = fullNormalizedOcr.replace(/\s+/g, "");
+
+  if (normalizedLines.length < 3 || compactOcr.length < 24) {
+    return {
+      dishes,
+      top_picks: topPicks,
+      removed_dishes: 0,
+      cleared_prices: 0,
+      unreliable: dishes.length === 0,
+    };
+  }
+
+  const ocrPrices = extractOcrPriceTokens(cleanedLines);
+  const compactOcrDigits = cleanedLines.join(" ").replace(/\D/g, "");
+
+  const groundedDishes: D[] = [];
+  const indexMap = new Map<number, number>();
+  let removedDishes = 0;
+  let clearedPrices = 0;
+
+  for (let i = 0; i < dishes.length; i++) {
+    const dish = dishes[i];
+    if (!isDishGrounded(dish, fullNormalizedOcr, compactOcr, normalizedLines)) {
+      removedDishes++;
+      continue;
+    }
+
+    let nextDish = dish;
+    const rawPrice = typeof dish.price === "string" ? dish.price.trim() : "";
+    if (rawPrice && ocrPrices.size >= 2 && !isPriceGrounded(rawPrice, ocrPrices, compactOcrDigits)) {
+      nextDish = { ...dish, price: "" };
+      clearedPrices++;
+    }
+
+    indexMap.set(i, groundedDishes.length);
+    groundedDishes.push(nextDish);
+  }
+
+  const remappedPicks: P[] = [];
+  for (const pick of topPicks) {
+    const oldIdx = typeof pick.index === "number" ? pick.index : -1;
+    const newIdx = indexMap.get(oldIdx);
+    if (newIdx !== undefined) {
+      remappedPicks.push({ ...pick, index: newIdx });
+    }
+  }
+
+  const originalCount = dishes.length;
+  const tooManyHallucinations = originalCount >= 4 && removedDishes * 100 >= originalCount * 60;
+  const tooFewGrounded = groundedDishes.length === 0 || (originalCount >= 3 && groundedDishes.length < 2);
+  const unreliable = tooManyHallucinations || tooFewGrounded;
+
+  return {
+    dishes: unreliable ? [] : groundedDishes,
+    top_picks: unreliable ? [] : remappedPicks,
+    removed_dishes: removedDishes,
+    cleared_prices: clearedPrices,
+    unreliable,
+  };
+}
