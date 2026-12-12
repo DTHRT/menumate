@@ -156,6 +156,48 @@ final class AppState {
         L10n.t("Soup", ru: "Суп", ko: "국물 요리")
     }
 
+    private func normalizedRepickRequest(_ raw: String, userMessage: String) -> String {
+        let candidates = [raw, userMessage].map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        let genericOtherSet: Set<String> = [
+            "other options", "other", "other dishes", "different", "different dishes",
+            "different options", "more options", "something else",
+            "другие варианты", "другие", "другие блюда", "другое",
+            "ещё варианты", "еще варианты", "покажи другое", "что-нибудь другое",
+            "다른 메뉴 보기", "다른 메뉴", "다른 옵션", "다른 요리",
+        ]
+        if candidates.contains(where: { genericOtherSet.contains($0) }) {
+            return "different dishes"
+        }
+        if candidates.contains(where: { $0 == "국물 요리" || $0 == "국물" || $0 == "수프" }) {
+            return "soup"
+        }
+        return raw
+    }
+
+    private func localizedRepickIntro(_ intro: String?, noMatches: Bool, fallbackReply: String) -> String {
+        let trimmed = intro?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if noMatches {
+            if trimmed.isEmpty || trimmed.lowercased().hasPrefix("no ") {
+                return L10n.t(
+                    "No other matching dishes left on this menu — check the full menu below.",
+                    ru: "Других подходящих блюд в этом меню не осталось — посмотри полное меню ниже.",
+                    ko: "이 메뉴에 다른 추천 요리가 더 없어요 — 아래 전체 메뉴를 확인해 주세요."
+                )
+            }
+            return trimmed
+        }
+        if trimmed.isEmpty || trimmed == "Other picks from this menu" {
+            return L10n.t(
+                "Other picks from this menu",
+                ru: "Другие подходящие блюда из этого меню",
+                ko: "이 메뉴의 다른 추천 요리예요"
+            )
+        }
+        return trimmed
+    }
+
     private func welcomeBackMessage() -> ChatMessage {
         ChatMessage(
             role: .assistant,
@@ -298,9 +340,10 @@ final class AppState {
 
                 if let repick = res.repick, !repick.isEmpty, let scanId = chatContext.scanId {
                     busyLabel = L10n.t("Picking new dishes…", ru: "Подбираю другие блюда…", ko: "다른 요리 고르는 중…")
+                    let normalizedRequest = normalizedRepickRequest(repick, userMessage: text)
                     let rec = try await client.invokeRepick(
                         scanId: scanId,
-                        requestText: repick,
+                        requestText: normalizedRequest,
                         message: text,
                         exclude: chatContext.shown ?? []
                     )
@@ -317,11 +360,9 @@ final class AppState {
                     await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
-                            text: rec.intro ?? (noMatches
-                                ? L10n.t("No matching dishes on this menu.", ru: "В этом меню нет подходящих блюд.", ko: "이 메뉴에 맞는 요리가 없어요.")
-                                : res.reply),
+                            text: localizedRepickIntro(rec.intro, noMatches: noMatches, fallbackReply: res.reply),
                             scan: ScanPayload(id: newScanId, result: result),
-                            quickReplies: [otherOptionsQuickReply()],
+                            quickReplies: noMatches ? nil : [otherOptionsQuickReply()],
                             mood: noMatches ? .warn : .happy
                         )
                     )
