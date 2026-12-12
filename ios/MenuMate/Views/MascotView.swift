@@ -101,6 +101,7 @@ struct MascotView: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
+            .transaction { $0.animation = nil }
 
         Group {
             switch shape {
@@ -140,6 +141,9 @@ struct MascotView: View {
         .scaleEffect(x: dynamicScaleX, y: dynamicScaleY, anchor: .bottom)
         .rotationEffect(.degrees(dynamicRotation), anchor: .bottom)
         .offset(y: dynamicOffsetY)
+        .animation(.easeInOut(duration: 0.24), value: walkBeat)
+        .animation(.easeInOut(duration: 0.75), value: inspectStep)
+        .animation(.easeInOut(duration: 0.13), value: propSpin)
         .onAppear {
             guard animated else { return }
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
@@ -158,16 +162,14 @@ struct MascotView: View {
                 }
             }
         }
-        // 4-beat alternating stride walk cycle (calm, readable pace)
+        // 4-beat alternating stride walk cycle (calm, readable pace; discrete cel swap, smooth transforms)
         .task(id: mood == .walk) {
             guard mood == .walk else {
                 walkBeat = 0
                 return
             }
             while !Task.isCancelled && mood == .walk {
-                withAnimation(.easeInOut(duration: 0.24)) {
-                    walkBeat = (walkBeat + 1) % 4
-                }
+                walkBeat = (walkBeat + 1) % 4
                 try? await Task.sleep(for: .milliseconds(260))
             }
         }
@@ -182,16 +184,14 @@ struct MascotView: View {
                 try? await Task.sleep(for: .milliseconds(130))
             }
         }
-        // Calm reading / line-scanning head-tilt loop while inspecting a photo
+        // Calm reading / line-scanning head-tilt loop while inspecting a photo (no image crossfade ghosting)
         .task(id: mood == .inspect) {
             guard mood == .inspect else {
                 inspectStep = 0
                 return
             }
             while !Task.isCancelled && mood == .inspect {
-                withAnimation(.easeInOut(duration: 0.75)) {
-                    inspectStep = (inspectStep + 1) % 4
-                }
+                inspectStep = (inspectStep + 1) % 4
                 try? await Task.sleep(for: .milliseconds(1050))
             }
         }

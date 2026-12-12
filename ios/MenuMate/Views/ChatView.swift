@@ -12,6 +12,8 @@ struct ChatView: View {
     @State private var isAutoScrollEnabled = true
     @State private var userIsDragging = false
     @State private var isNearBottom = true
+    @State private var scrollOffsetY: CGFloat = 0
+    @State private var companionRestScrollY: CGFloat = 0
     @State private var scrollTask: Task<Void, Never>?
     @State private var lastStreamScrollAt: Date = .distantPast
     @State private var companionHasArrived = false
@@ -89,7 +91,8 @@ struct ChatView: View {
                         .mmChatScrollTracking(
                             isNearBottom: $isNearBottom,
                             userIsDragging: $userIsDragging,
-                            isAutoScrollEnabled: $isAutoScrollEnabled
+                            isAutoScrollEnabled: $isAutoScrollEnabled,
+                            scrollOffsetY: $scrollOffsetY
                         )
                         .onChange(of: appState.messages.count) { _, _ in
                             scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
@@ -371,6 +374,7 @@ struct ChatView: View {
             companionHasArrived = true
             companionTargetId = target.id
             companionMessageIndex = target.messageIndex
+            companionRestScrollY = scrollOffsetY
             companionStandingMood = target.mood
             companionY = clampedY
             companionX = -82
@@ -410,9 +414,11 @@ struct ChatView: View {
 
         // Switching to a new target — always clean up any in-flight landing/parked plane first!
         let viewportDistance = abs(clampedY - companionY)
+        let scrollTravelDistance = abs(scrollOffsetY - companionRestScrollY)
         let messageJump = abs(target.messageIndex - companionMessageIndex)
         companionTargetId = target.id
         companionMessageIndex = target.messageIndex
+        companionRestScrollY = scrollOffsetY
         companionStandingMood = target.mood
         companionMoveTask?.cancel()
         companionScanTask?.cancel()
@@ -439,7 +445,7 @@ struct ChatView: View {
                 guard !Task.isCancelled else { return }
                 startPhotoInspection()
             }
-        } else if messageJump >= 3 || viewportDistance > 200 {
+        } else if messageJump >= 3 || scrollTravelDistance >= 420 {
             // Far scroll -> calm, ~1.5x slower airplane glide, soft touchdown bounce, visible cockpit climb-out, then walk!
             companionMode = .flying
             parkedPlaneVisible = false
@@ -1171,7 +1177,8 @@ private extension View {
     func mmChatScrollTracking(
         isNearBottom: Binding<Bool>,
         userIsDragging: Binding<Bool>,
-        isAutoScrollEnabled: Binding<Bool>
+        isAutoScrollEnabled: Binding<Bool>,
+        scrollOffsetY: Binding<CGFloat>
     ) -> some View {
         if #available(iOS 18.0, *) {
             self
@@ -1187,6 +1194,13 @@ private extension View {
                         }
                     default:
                         break
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geo in
+                    geo.contentOffset.y
+                } action: { _, newY in
+                    if abs(scrollOffsetY.wrappedValue - newY) > 2 {
+                        scrollOffsetY.wrappedValue = newY
                     }
                 }
                 .onScrollGeometryChange(for: Bool.self) { geo in
