@@ -159,7 +159,10 @@ private final class CameraPipeline: NSObject, AVCapturePhotoCaptureDelegate, @un
 @Observable
 final class LiveCameraController {
     private let pipeline = CameraPipeline()
-    var session: AVCaptureSession { pipeline.session }
+
+    /// The only preview layer of the session. It is attached before the session is configured and
+    /// moved between the grid tile and the full-screen viewfinder, so the capture graph never changes on the main thread.
+    @ObservationIgnored let previewView = CameraPreviewUIView()
 
     var isAuthorized = false
     var authorizationDenied = false
@@ -183,6 +186,7 @@ final class LiveCameraController {
         case .authorized:
             isAuthorized = true
             authorizationDenied = false
+            attachPreviewIfNeeded()
             configureAndStart()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
@@ -191,6 +195,7 @@ final class LiveCameraController {
                     self.isAuthorized = granted
                     self.authorizationDenied = !granted
                     if granted {
+                        self.attachPreviewIfNeeded()
                         self.configureAndStart()
                     }
                 }
@@ -210,6 +215,12 @@ final class LiveCameraController {
             Task { @MainActor in
                 self?.isRunning = false
             }
+        }
+    }
+
+    private func attachPreviewIfNeeded() {
+        if previewView.previewLayer.session == nil {
+            previewView.previewLayer.session = pipeline.session
         }
     }
 
@@ -282,33 +293,40 @@ final class LiveCameraController {
 
 // MARK: - Live Camera Preview UIViewRepresentable
 
+final class CameraPreviewUIView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        previewLayer.videoGravity = .resizeAspectFill
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+/// Hosts the controller's shared preview view while `isActive`; an inactive host stays black.
 struct LiveCameraPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
+    let controller: LiveCameraController
+    let isActive: Bool
 
-    final class PreviewContainerView: UIView {
-        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            previewLayer.frame = bounds
-            previewLayer.videoGravity = .resizeAspectFill
-        }
+    func makeUIView(context: Context) -> UIView {
+        let host = UIView()
+        host.backgroundColor = .black
+        host.clipsToBounds = true
+        return host
     }
 
-    func makeUIView(context: Context) -> PreviewContainerView {
-        let view = PreviewContainerView()
-        view.backgroundColor = .black
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewContainerView, context: Context) {
-        if uiView.previewLayer.session !== session {
-            uiView.previewLayer.session = session
+    func updateUIView(_ host: UIView, context: Context) {
+        let preview = controller.previewView
+        guard isActive, preview.superview !== host else { return }
+        UIView.performWithoutAnimation {
+            preview.frame = host.bounds
+            preview.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.addSubview(preview)
         }
-        uiView.previewLayer.videoGravity = .resizeAspectFill
     }
 }
 
@@ -459,6 +477,7 @@ struct MenuPhotoAttachmentOverlay: View {
     // Full-screen camera morph state
     @State private var cameraTileFrame: CGRect = .zero
     @State private var isCameraFullScreen = false
+    @State private var isPreviewInFullScreen = false
     @State private var showFullScreenControls = false
     @State private var shutterFlashOpacity: Double = 0
     @State private var focusPoint: CGPoint?
@@ -660,7 +679,7 @@ struct MenuPhotoAttachmentOverlay: View {
         } label: {
             ZStack {
                 if camera.isAvailable && camera.isAuthorized {
-                    LiveCameraPreviewView(session: camera.session)
+                    LiveCameraPreviewView(controller: camera, isActive: !isPreviewInFullScreen)
                 } else {
                     LinearGradient(
                         colors: [Color(red: 0.11, green: 0.14, blue: 0.12), Color(red: 0.06, green: 0.08, blue: 0.07)],
@@ -706,7 +725,7 @@ struct MenuPhotoAttachmentOverlay: View {
             ZStack {
                 // Live viewfinder or graceful simulator placeholder
                 if camera.isAvailable && camera.isAuthorized {
-                    LiveCameraPreviewView(session: camera.session)
+                    LiveCameraPreviewView(controller: camera, isActive: isPreviewInFullScreen)
                 } else {
                     ZStack {
                         LinearGradient(
@@ -1007,6 +1026,7 @@ struct MenuPhotoAttachmentOverlay: View {
     }
 
     private func openFullScreenCamera() {
+        isPreviewInFullScreen = true
         withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
             isCameraFullScreen = true
         }
@@ -1021,6 +1041,11 @@ struct MenuPhotoAttachmentOverlay: View {
         }
         withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
             isCameraFullScreen = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+            if !isCameraFullScreen {
+                isPreviewInFullScreen = false
+            }
         }
     }
 
