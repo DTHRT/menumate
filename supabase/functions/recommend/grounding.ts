@@ -78,12 +78,12 @@ function editDistance(a: string[], b: string[]): number {
   return prev[b.length];
 }
 
-function isDishGrounded(
+function findMatchedLineIndices(
   dish: Record<string, unknown>,
   fullNormalizedOcr: string,
   compactOcr: string,
   normalizedLines: string[],
-): boolean {
+): number[] | null {
   const ocrHasNonLatin = containsNonLatinScript(compactOcr);
   const origNorm = normalizeGroundingText(typeof dish.original_name === "string" ? dish.original_name : "");
   const engNorm = normalizeGroundingText(typeof dish.english_name === "string" ? dish.english_name : "");
@@ -98,31 +98,67 @@ function isDishGrounded(
     const compact = candidate.replace(/\s+/g, "");
     if (compact.length < 2) continue;
 
+    const directIndices: number[] = [];
+    for (let idx = 0; idx < normalizedLines.length; idx++) {
+      const compactLine = normalizedLines[idx].replace(/\s+/g, "");
+      if (compactLine.includes(compact) || normalizedLines[idx].includes(candidate)) {
+        directIndices.push(idx);
+      }
+    }
+    if (directIndices.length > 0) return directIndices;
+
     if (compactOcr.includes(compact) || fullNormalizedOcr.includes(candidate)) {
-      return true;
+      return [];
     }
 
     const tokens = candidate.split(" ").filter((t) => t.length >= 2);
     if (tokens.length >= 2) {
       const matched = tokens.filter((t) => compactOcr.includes(t)).length;
-      if (matched * 2 >= tokens.length) return true;
+      if (matched * 2 >= tokens.length) {
+        const tokenIndices: number[] = [];
+        for (let idx = 0; idx < normalizedLines.length; idx++) {
+          const compactLine = normalizedLines[idx].replace(/\s+/g, "");
+          if (tokens.some((t) => compactLine.includes(t))) tokenIndices.push(idx);
+        }
+        return tokenIndices;
+      }
     }
 
     if (compact.length >= 3) {
       const targetChars = [...compact];
       const maxDist = targetChars.length >= 6 ? 2 : 1;
-      for (const line of normalizedLines) {
-        const compactLine = line.replace(/\s+/g, "");
+      const fuzzyIndices: number[] = [];
+      for (let idx = 0; idx < normalizedLines.length; idx++) {
+        const compactLine = normalizedLines[idx].replace(/\s+/g, "");
         if (compactLine.length < 2) continue;
         const lineChars = [...compactLine];
         if (Math.abs(lineChars.length - targetChars.length) > maxDist) continue;
         if (editDistance(targetChars, lineChars) <= maxDist) {
-          return true;
+          fuzzyIndices.push(idx);
         }
+      }
+      if (fuzzyIndices.length > 0) return fuzzyIndices;
+    }
+  }
+  return null;
+}
+
+function extractLocalLinePrices(matchedIndices: number[], cleanedLines: string[]): Set<string> {
+  const localLines: string[] = [];
+  for (const idx of matchedIndices) {
+    // Check the matched line itself first; only include immediate neighbor line if it is a pure price line
+    // (avoiding stealing a price printed on a neighboring dish's row).
+    if (cleanedLines[idx]) localLines.push(cleanedLines[idx]);
+    for (const neighbor of [idx + 1, idx - 1]) {
+      const line = cleanedLines[neighbor];
+      if (!line) continue;
+      const letters = line.replace(/[^\p{L}]/gu, "");
+      if (letters.length <= 2 && /\d{2,}/.test(line)) {
+        localLines.push(line);
       }
     }
   }
-  return false;
+  return extractOcrPriceTokens(localLines);
 }
 
 export function verifyDishesAgainstOcr<
@@ -132,7 +168,11 @@ export function verifyDishesAgainstOcr<
   const cleanedLines = Array.isArray(ocrLines)
     ? ocrLines.map((l) => String(l || "").trim()).filter(Boolean).slice(0, 250)
     : [];
-  const normalizedLines = cleanedLines.map(normalizeGroundingText).filter(Boolean);
+  const pairedLines = cleanedLines
+    .map((raw) => ({ raw, norm: normalizeGroundingText(raw) }))
+    .filter((p) => p.norm.length > 0);
+  const rawLines = pairedLines.map((p) => p.raw);
+  const normalizedLines = pairedLines.map((p) => p.norm);
   const fullNormalizedOcr = normalizedLines.join(" ");
   const compactOcr = fullNormalizedOcr.replace(/\s+/g, "");
 
@@ -146,8 +186,8 @@ export function verifyDishesAgainstOcr<
     };
   }
 
-  const ocrPrices = extractOcrPriceTokens(cleanedLines);
-  const compactOcrDigits = cleanedLines.join(" ").replace(/\D/g, "");
+  const ocrPrices = extractOcrPriceTokens(rawLines);
+  const compactOcrDigits = rawLines.join(" ").replace(/\D/g, "");
 
   const groundedDishes: D[] = [];
   const indexMap = new Map<number, number>();
@@ -156,16 +196,25 @@ export function verifyDishesAgainstOcr<
 
   for (let i = 0; i < dishes.length; i++) {
     const dish = dishes[i];
-    if (!isDishGrounded(dish, fullNormalizedOcr, compactOcr, normalizedLines)) {
+    const matchedIndices = findMatchedLineIndices(dish, fullNormalizedOcr, compactOcr, normalizedLines);
+    if (matchedIndices === null) {
       removedDishes++;
       continue;
     }
 
     let nextDish = dish;
     const rawPrice = typeof dish.price === "string" ? dish.price.trim() : "";
-    if (rawPrice && ocrPrices.size >= 2 && !isPriceGrounded(rawPrice, ocrPrices, compactOcrDigits)) {
-      nextDish = { ...dish, price: "" };
-      clearedPrices++;
+    if (rawPrice && ocrPrices.size >= 2) {
+      const localPrices = extractLocalLinePrices(matchedIndices, rawLines);
+      if (localPrices.size > 0) {
+        if (!isPriceGrounded(rawPrice, localPrices, [...localPrices].join(" "))) {
+          nextDish = { ...dish, price: "" };
+          clearedPrices++;
+        }
+      } else if (!isPriceGrounded(rawPrice, ocrPrices, compactOcrDigits)) {
+        nextDish = { ...dish, price: "" };
+        clearedPrices++;
+      }
     }
 
     indexMap.set(i, groundedDishes.length);

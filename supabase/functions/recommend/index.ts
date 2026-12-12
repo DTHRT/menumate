@@ -124,6 +124,26 @@ function localizedUnreadableError(userLanguage: string): string {
   return "I couldn't read this menu clearly enough to be sure. Please take a sharper, upright photo of the menu so I don't guess.";
 }
 
+function localizedUnverifiedNote(userLanguage: string): string {
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  if (lang === "russian") {
+    return "Не проверено по тексту фото — уточните названия и цены в меню.";
+  }
+  if (lang === "korean") {
+    return "사진 텍스트와 대조되지 않았습니다. 메뉴판의 이름과 가격을 직접 확인해 주세요.";
+  }
+  return "Not verified against photo text — please confirm dish names and prices on the menu.";
+}
+
+function withUnverifiedNotice(notes: unknown, userLanguage: string): string[] {
+  const existing = Array.isArray(notes) ? notes.map((n) => String(n ?? "").trim()).filter(Boolean) : [];
+  const notice = localizedUnverifiedNote(userLanguage);
+  if (existing.some((n) => n === notice || /not verified against photo|не проверено по тексту фото|사진 텍스트와 대조되지/i.test(n))) {
+    return existing;
+  }
+  return [notice, ...existing];
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -189,7 +209,14 @@ Deno.serve(async (req) => {
       }
 
       await addImages(picks, dishes);
-      const result = { ...old.result, dishes, top_picks: picks };
+      const isVerified = old.result?.ocr_verified === true;
+      const result = {
+        ...old.result,
+        dishes,
+        top_picks: picks,
+        ocr_verified: isVerified,
+        menu_notes: isVerified ? (old.result?.menu_notes ?? []) : withUnverifiedNotice(old.result?.menu_notes, user_language),
+      };
       const { data: scan, error: scanErr } = await supabase.from("scans").insert({ user_id: user.id, image_path: old.image_path, result }).select("id").single();
       if (scanErr) return json({ error: scanErr.message }, 500);
       scheduleBackgroundImages(dishes);
@@ -203,15 +230,27 @@ Deno.serve(async (req) => {
       } else if (!intro) {
         intro = localizedFallbackIntro(user_language, false, dietLabel, String(request));
       }
+      if (!isVerified) {
+        intro = `⚠️ ${localizedUnverifiedNote(user_language)}\n${intro}`;
+      }
       return json({ scan_id: scan.id, result, intro });
     }
 
-    const { path, sample, user_language = "", ocr_lines = [] } = body;
+    const { path, sample, user_language = "" } = body;
+    const hasOcrField = Object.prototype.hasOwnProperty.call(body, "ocr_lines");
     const scanLangNote = buildScanLangNote(user_language);
-    const cleanedOcrLines = Array.isArray(ocr_lines)
-      ? ocr_lines.map((l: unknown) => String(l ?? "").trim()).filter(Boolean).slice(0, 250)
+    const cleanedOcrLines = Array.isArray(body.ocr_lines)
+      ? body.ocr_lines.map((l: unknown) => String(l ?? "").trim()).filter(Boolean).slice(0, 250)
       : [];
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
+    // If a client explicitly ran OCR and sent an empty/too-short ocr_lines array, reject honestly before calling OpenAI.
+    if (!sample && hasOcrField && cleanedOcrLines.length < 3) {
+      return json({
+        error: localizedUnreadableError(user_language),
+        unreadable: true,
+        unreadable_reason: "no_ocr_text",
+      }, 422);
+    }
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
       supabase.storage.from("menus").download(path),
@@ -294,6 +333,13 @@ Deno.serve(async (req) => {
       }
       result.dishes = grounding.dishes;
       result.top_picks = grounding.top_picks;
+      result.ocr_verified = true;
+    } else if (sample) {
+      result.ocr_verified = true;
+    } else {
+      // Legacy client / web that did not send ocr_lines: keep working, but explicitly mark as unverified.
+      result.ocr_verified = false;
+      result.menu_notes = withUnverifiedNotice(result.menu_notes, user_language);
     }
 
     await addImages(result.top_picks, result.dishes);
