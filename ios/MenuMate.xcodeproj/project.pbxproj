@@ -24,6 +24,7 @@
 		A4F5917F9FAEEC8ACFD67F6A /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 510A102BD8668D43C4854FAF /* AppState.swift */; };
 		A90E718BB08B534435C2C30C /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7D7412BF0A04FA241015F3 /* Localization.swift */; };
 		BBB906053385158733E6695A /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 987D37ABA0368B67ADFBBDDA /* CameraPicker.swift */; };
+		CACF5BB2E4C5A505D0809840 /* MenuPhotoAttachmentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15425BAE002CD3DF105ED38B /* MenuPhotoAttachmentSheet.swift */; };
 		D1546CEB49BEF643578E8742 /* MascotPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F830D61864A202FE65AB614F /* MascotPickerView.swift */; };
 		FC8069E4ADB41C4442D4AE7B /* ShowServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BF64DA8A28349A23B78115D /* ShowServerView.swift */; };
 		FD3B2624EECA7B45DC3E4072 /* SupabaseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A96F8FE298B42301C75F7E /* SupabaseClient.swift */; };
@@ -34,6 +35,7 @@
 		01E1D88E4A4121996A78393A /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		0BAAFA77BC5E49FF5572BA86 /* MenuMate.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MenuMate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		14A19394B3D05DAF868D696E /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		15425BAE002CD3DF105ED38B /* MenuPhotoAttachmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPhotoAttachmentSheet.swift; sourceTree = "<group>"; };
 		1A5038B1F31EAC86EF87F0AF /* ImageUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageUtils.swift; sourceTree = "<group>"; };
 		1D82CFCEF21E9D49D2A296B1 /* MascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MascotView.swift; sourceTree = "<group>"; };
 		22A96F8FE298B42301C75F7E /* SupabaseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseClient.swift; sourceTree = "<group>"; };
@@ -95,6 +97,7 @@
 				5FA0FB6CF58DB33DDA81A6E7 /* LiquidGlass.swift */,
 				F830D61864A202FE65AB614F /* MascotPickerView.swift */,
 				1D82CFCEF21E9D49D2A296B1 /* MascotView.swift */,
+				15425BAE002CD3DF105ED38B /* MenuPhotoAttachmentSheet.swift */,
 				7BF64DA8A28349A23B78115D /* ShowServerView.swift */,
 				542AD13E3F362D43160A9383 /* TasteProfileView.swift */,
 			);
@@ -230,6 +233,7 @@
 				D1546CEB49BEF643578E8742 /* MascotPickerView.swift in Sources */,
 				7DC73B250F17B1BDB7086A82 /* MascotView.swift in Sources */,
 				38145BA19522B5A2DB469455 /* MenuMateApp.swift in Sources */,
+				CACF5BB2E4C5A505D0809840 /* MenuPhotoAttachmentSheet.swift in Sources */,
 				88F2341B8F161F69CF959CAE /* Models.swift in Sources */,
 				FC8069E4ADB41C4442D4AE7B /* ShowServerView.swift in Sources */,
 				FD3B2624EECA7B45DC3E4072 /* SupabaseClient.swift in Sources */,

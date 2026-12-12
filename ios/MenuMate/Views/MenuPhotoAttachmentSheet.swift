@@ -1,0 +1,1004 @@
+import AVFoundation
+import Photos
+import PhotosUI
+import SwiftUI
+import UIKit
+
+// MARK: - Live Camera Session Controller (shared between grid tile & full-screen viewfinder)
+
+@MainActor
+@Observable
+final class LiveCameraController: NSObject {
+    let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "com.menumate.camera.session")
+    private let photoOutput = AVCapturePhotoOutput()
+    private var videoInput: AVCaptureDeviceInput?
+    private var captureCompletion: ((UIImage?) -> Void)?
+
+    var isAuthorized = false
+    var authorizationDenied = false
+    var isAvailable = false
+    var isRunning = false
+    var isUsingFrontCamera = false
+    var flashMode: AVCaptureDevice.FlashMode = .auto
+    var zoomFactor: CGFloat = 1.0
+    var maxZoomFactor: CGFloat = 5.0
+    var isCapturing = false
+
+    private var isConfigured = false
+
+    func start() {
+        #if targetEnvironment(simulator)
+        isAvailable = false
+        isAuthorized = false
+        isRunning = false
+        return
+        #else
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
+        case .authorized:
+            isAuthorized = true
+            authorizationDenied = false
+            configureAndStart()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.isAuthorized = granted
+                    self.authorizationDenied = !granted
+                    if granted {
+                        self.configureAndStart()
+                    }
+                }
+            }
+        case .denied, .restricted:
+            isAuthorized = false
+            authorizationDenied = true
+        @unknown default:
+            isAuthorized = false
+            authorizationDenied = true
+        }
+        #endif
+    }
+
+    func stop() {
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            self.session.stopRunning()
+            Task { @MainActor in
+                self.isRunning = false
+            }
+        }
+    }
+
+    private func configureAndStart() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isConfigured {
+                self.session.beginConfiguration()
+                self.session.sessionPreset = .photo
+
+                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                      let input = try? AVCaptureDeviceInput(device: device),
+                      self.session.canAddInput(input) else {
+                    self.session.commitConfiguration()
+                    Task { @MainActor in self.isAvailable = false }
+                    return
+                }
+
+                self.session.addInput(input)
+                self.videoInput = input
+
+                if self.session.canAddOutput(self.photoOutput) {
+                    self.session.addOutput(self.photoOutput)
+                    self.photoOutput.maxPhotoQualityPrioritization = .balanced
+                }
+
+                self.session.commitConfiguration()
+                self.isConfigured = true
+                let maxZ = min(max(device.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+                Task { @MainActor in
+                    self.isAvailable = true
+                    self.maxZoomFactor = maxZ
+                }
+            }
+
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+            Task { @MainActor in
+                self.isRunning = true
+            }
+        }
+    }
+
+    func cycleFlashMode() {
+        switch flashMode {
+        case .auto: flashMode = .on
+        case .on: flashMode = .off
+        case .off: flashMode = .auto
+        @unknown default: flashMode = .auto
+        }
+    }
+
+    func toggleCameraPosition() {
+        guard isAvailable else { return }
+        let targetPosition: AVCaptureDevice.Position = isUsingFrontCamera ? .back : .front
+        sessionQueue.async { [weak self] in
+            guard let self,
+                  let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: targetPosition),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
+
+            self.session.beginConfiguration()
+            if let old = self.videoInput {
+                self.session.removeInput(old)
+            }
+            if self.session.canAddInput(newInput) {
+                self.session.addInput(newInput)
+                self.videoInput = newInput
+            } else if let old = self.videoInput, self.session.canAddInput(old) {
+                self.session.addInput(old)
+            }
+            self.session.commitConfiguration()
+
+            let maxZ = min(max(newDevice.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+            Task { @MainActor in
+                self.isUsingFrontCamera = (targetPosition == .front)
+                self.zoomFactor = 1.0
+                self.maxZoomFactor = maxZ
+            }
+        }
+    }
+
+    func setZoom(_ factor: CGFloat) {
+        let clamped = min(max(factor, 1.0), maxZoomFactor)
+        zoomFactor = clamped
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = clamped
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func focus(at normalizedPoint: CGPoint) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = normalizedPoint
+                    device.focusMode = .autoFocus
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = normalizedPoint
+                    device.exposureMode = .autoExpose
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+        guard isAvailable, isRunning, !isCapturing else {
+            completion(nil)
+            return
+        }
+        isCapturing = true
+        captureCompletion = completion
+        let desiredFlash = flashMode
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            let settings = AVCapturePhotoSettings()
+            if self.photoOutput.supportedFlashModes.contains(desiredFlash) {
+                settings.flashMode = desiredFlash
+            }
+            self.photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+}
+
+extension LiveCameraController: AVCapturePhotoCaptureDelegate {
+    nonisolated func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        let image: UIImage?
+        if error == nil, let data = photo.fileDataRepresentation() {
+            image = UIImage(data: data)
+        } else {
+            image = nil
+        }
+        Task { @MainActor in
+            self.isCapturing = false
+            let cb = self.captureCompletion
+            self.captureCompletion = nil
+            cb?(image)
+        }
+    }
+}
+
+// MARK: - Live Camera Preview UIViewRepresentable
+
+struct LiveCameraPreviewView: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    final class PreviewContainerView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            previewLayer.frame = bounds
+            previewLayer.videoGravity = .resizeAspectFill
+        }
+    }
+
+    func makeUIView(context: Context) -> PreviewContainerView {
+        let view = PreviewContainerView()
+        view.backgroundColor = .black
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+
+    func updateUIView(_ uiView: PreviewContainerView, context: Context) {
+        if uiView.previewLayer.session !== session {
+            uiView.previewLayer.session = session
+        }
+        uiView.previewLayer.videoGravity = .resizeAspectFill
+    }
+}
+
+// MARK: - Photo Library Loader
+
+@MainActor
+@Observable
+final class RecentPhotosModel {
+    var assets: [PHAsset] = []
+    var status: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    let imageManager = PHCachingImageManager()
+
+    func load() {
+        let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        status = current
+        switch current {
+        case .authorized, .limited:
+            fetchAssets()
+        case .notDetermined:
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] newStatus in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.status = newStatus
+                    if newStatus == .authorized || newStatus == .limited {
+                        self.fetchAssets()
+                    }
+                }
+            }
+        case .denied, .restricted:
+            assets = []
+        @unknown default:
+            assets = []
+        }
+    }
+
+    func fetchAssets() {
+        let opts = PHFetchOptions()
+        opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        opts.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        opts.fetchLimit = 120
+        let result = PHAsset.fetchAssets(with: opts)
+        var list: [PHAsset] = []
+        list.reserveCapacity(result.count)
+        result.enumerateObjects { asset, _, _ in
+            list.append(asset)
+        }
+        assets = list
+    }
+
+    func loadFullImage(for asset: PHAsset) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .highQualityFormat
+            options.isNetworkAccessAllowed = true
+            options.isSynchronous = false
+            var resumed = false
+            imageManager.requestImage(
+                for: asset,
+                targetSize: CGSize(width: 2400, height: 2400),
+                contentMode: .aspectFit,
+                options: options
+            ) { image, info in
+                let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                if !isDegraded, !resumed {
+                    resumed = true
+                    continuation.resume(returning: image)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Square Photo Thumbnail Cell
+
+private struct PhotoGridCell: View {
+    let asset: PHAsset
+    let imageManager: PHCachingImageManager
+    let isLoading: Bool
+    let onTap: () -> Void
+
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = geo.size.width
+            ZStack {
+                Color(.secondarySystemFill)
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: side, height: side)
+                        .clipped()
+                }
+                if isLoading {
+                    Color.black.opacity(0.35)
+                    ProgressView()
+                        .tint(.white)
+                }
+            }
+            .frame(width: side, height: side)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                Haptics.light()
+                onTap()
+            }
+            .task(id: asset.localIdentifier) {
+                let scale = UIScreen.main.scale
+                let target = CGSize(width: max(side, 120) * scale, height: max(side, 120) * scale)
+                let options = PHImageRequestOptions()
+                options.deliveryMode = .opportunistic
+                options.resizeMode = .fast
+                options.isNetworkAccessAllowed = true
+                imageManager.requestImage(
+                    for: asset,
+                    targetSize: target,
+                    contentMode: .aspectFill,
+                    options: options
+                ) { img, _ in
+                    if let img {
+                        Task { @MainActor in
+                            self.thumbnail = img
+                        }
+                    }
+                }
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+// MARK: - Telegram-Style Bottom Sheet + Smooth Full-Screen Camera Morph
+
+struct MenuPhotoAttachmentOverlay: View {
+    @Binding var isPresented: Bool
+    var onImagePicked: (UIImage) -> Void
+    var onSampleMenu: () -> Void
+
+    @State private var camera = LiveCameraController()
+    @State private var photos = RecentPhotosModel()
+    @State private var isSheetVisible = false
+    @State private var isSheetExpanded = false
+    @State private var dragOffset: CGFloat = 0
+    @State private var loadingAssetId: String?
+
+    // Full-screen camera morph state
+    @State private var cameraTileFrame: CGRect = .zero
+    @State private var isCameraFullScreen = false
+    @State private var showFullScreenControls = false
+    @State private var shutterFlashOpacity: Double = 0
+    @State private var focusPoint: CGPoint?
+    @State private var focusIndicatorOpacity: Double = 0
+    @State private var basePinchZoom: CGFloat = 1.0
+    @State private var showSystemPhotosPicker = false
+    @State private var fallbackPickerItem: PhotosPickerItem?
+
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2),
+    ]
+
+    var body: some View {
+        GeometryReader { rootGeo in
+            let screenSize = rootGeo.size
+            let topInset = rootGeo.safeAreaInsets.top
+            let bottomInset = rootGeo.safeAreaInsets.bottom
+            let collapsedHeight = min(screenSize.height * 0.62, 540)
+            let expandedHeight = screenSize.height - topInset - 14
+            let targetHeight = isSheetExpanded ? expandedHeight : collapsedHeight
+
+            ZStack(alignment: .bottom) {
+                // Dimmed backdrop
+                Color.black
+                    .opacity(isSheetVisible ? (isCameraFullScreen ? 1.0 : 0.42) : 0)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        if !isCameraFullScreen {
+                            dismissOverlay()
+                        }
+                    }
+
+                // Bottom Sheet Container (Telegram-style 3-column photo grid)
+                VStack(spacing: 0) {
+                    sheetGrabberAndHeader
+                    Divider().opacity(0.45)
+
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            if photos.status == .limited {
+                                limitedLibraryBanner
+                            }
+
+                            LazyVGrid(columns: gridColumns, spacing: 2) {
+                                // Cell 0: Live Camera Tile
+                                liveCameraTile
+                                    .background(
+                                        GeometryReader { tileGeo in
+                                            Color.clear
+                                                .onAppear {
+                                                    cameraTileFrame = tileGeo.frame(in: .named("photoSheetRoot"))
+                                                }
+                                                .onChange(of: tileGeo.frame(in: .named("photoSheetRoot"))) { _, newFrame in
+                                                    if !isCameraFullScreen {
+                                                        cameraTileFrame = newFrame
+                                                    }
+                                                }
+                                        }
+                                    )
+
+                                // Cells 1..N: Square Recent Photos
+                                ForEach(photos.assets, id: \.localIdentifier) { asset in
+                                    PhotoGridCell(
+                                        asset: asset,
+                                        imageManager: photos.imageManager,
+                                        isLoading: loadingAssetId == asset.localIdentifier
+                                    ) {
+                                        guard loadingAssetId == nil else { return }
+                                        loadingAssetId = asset.localIdentifier
+                                        Task {
+                                            let img = await photos.loadFullImage(for: asset)
+                                            loadingAssetId = nil
+                                            if let img {
+                                                deliverImage(img)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if photos.status == .denied || photos.status == .restricted {
+                                photoPermissionCard
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 10)
+                            } else if photos.assets.isEmpty && (photos.status == .authorized || photos.status == .limited) {
+                                Text(L10n.t("No photos in library yet", ru: "В галерее пока нет фото", ko: "사진 보관함에 사진이 없어요"))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 18)
+                            }
+                        }
+                        .padding(.bottom, bottomInset + 20)
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: max(260, targetHeight - max(0, dragOffset)))
+                .background(Color(.systemBackground))
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
+                .shadow(color: .black.opacity(0.18), radius: 22, y: -4)
+                .offset(y: isSheetVisible ? max(0, dragOffset) : screenSize.height)
+                .opacity(isCameraFullScreen ? 0 : 1)
+                .gesture(sheetDragGesture)
+
+                // Hero-expanding Full-Screen Native Camera Overlay
+                if isCameraFullScreen || cameraTileFrame != .zero {
+                    expandingCameraLayer(screenSize: screenSize, topInset: topInset, bottomInset: bottomInset)
+                }
+            }
+            .coordinateSpace(name: "photoSheetRoot")
+            .ignoresSafeArea()
+            .onAppear {
+                camera.start()
+                photos.load()
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                    isSheetVisible = true
+                }
+            }
+            .onDisappear {
+                camera.stop()
+            }
+            .photosPicker(isPresented: $showSystemPhotosPicker, selection: $fallbackPickerItem, matching: .images)
+            .onChange(of: fallbackPickerItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    defer { fallbackPickerItem = nil }
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let img = UIImage(data: data) {
+                        deliverImage(img)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Sheet Header
+
+    private var sheetGrabberAndHeader: some View {
+        VStack(spacing: 10) {
+            Capsule()
+                .fill(Color(.tertiaryLabel))
+                .frame(width: 38, height: 5)
+                .padding(.top, 9)
+
+            HStack {
+                Button {
+                    Haptics.light()
+                    dismissOverlay()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color(.secondarySystemFill), in: Circle())
+                }
+                .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
+
+                Spacer()
+
+                Text(L10n.t("Menu Photo", ru: "Фото меню", ko: "메뉴 사진"))
+                    .font(.headline.weight(.semibold))
+
+                Spacer()
+
+                Button {
+                    Haptics.medium()
+                    dismissOverlay {
+                        onSampleMenu()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(L10n.t("Sample", ru: "Пример", ko: "샘플"))
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(Theme.greenDark)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.green.opacity(0.14), in: Capsule())
+                }
+                .accessibilityLabel(L10n.t("Try sample Korean menu", ru: "Попробовать пример корейского меню", ko: "샘플 한국 메뉴 체험"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        }
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Cell 0: Live Camera Tile
+
+    private var liveCameraTile: some View {
+        ZStack {
+            if camera.isAvailable && camera.isAuthorized {
+                LiveCameraPreviewView(session: camera.session)
+            } else {
+                LinearGradient(
+                    colors: [Color(red: 0.11, green: 0.14, blue: 0.12), Color(red: 0.06, green: 0.08, blue: 0.07)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            // Subtle dark scrim + centered native camera badge (just like Telegram)
+            Color.black.opacity(camera.isAvailable && camera.isAuthorized ? 0.16 : 0.05)
+
+            VStack(spacing: 6) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+
+                if !camera.isAvailable || !camera.isAuthorized {
+                    Text(L10n.t("Camera", ru: "Камера", ko: "카메라"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipped()
+        .opacity(isCameraFullScreen ? 0 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Haptics.medium()
+            openFullScreenCamera()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.t("Open live camera", ru: "Открыть камеру", ko: "카메라 열기"))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: - Full-Screen Morphing Camera Layer
+
+    @ViewBuilder
+    private func expandingCameraLayer(screenSize: CGSize, topInset: CGFloat, bottomInset: CGFloat) -> some View {
+        let activeRect = isCameraFullScreen
+            ? CGRect(origin: .zero, size: screenSize)
+            : cameraTileFrame
+        let cornerRadius: CGFloat = isCameraFullScreen ? 0 : 0
+
+        if isCameraFullScreen {
+            ZStack {
+                // Live viewfinder or graceful simulator placeholder
+                if camera.isAvailable && camera.isAuthorized {
+                    LiveCameraPreviewView(session: camera.session)
+                } else {
+                    ZStack {
+                        LinearGradient(
+                            colors: [Color(red: 0.09, green: 0.12, blue: 0.10), Color.black],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        VStack(spacing: 12) {
+                            Image(systemName: camera.authorizationDenied ? "camera.fill.badge.ellipsis" : "camera.viewfinder")
+                                .font(.system(size: 52, weight: .light))
+                                .foregroundStyle(.white.opacity(0.82))
+                            Text(
+                                camera.authorizationDenied
+                                    ? L10n.t("Allow camera access in Settings", ru: "Разрешите доступ к камере в Настройках", ko: "설정에서 카메라 접근을 허용해 주세요")
+                                    : L10n.t("Live camera preview appears on iPhone", ru: "Живая камера работает на iPhone", ko: "실시간 카메라는 iPhone에서 작동해요")
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                        }
+                    }
+                }
+
+                // Tap-to-focus & pinch-to-zoom layer
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        SpatialTapGesture()
+                            .onEnded { value in
+                                let loc = value.location
+                                focusPoint = loc
+                                focusIndicatorOpacity = 1
+                                let nx = max(0, min(1, loc.x / max(screenSize.width, 1)))
+                                let ny = max(0, min(1, loc.y / max(screenSize.height, 1)))
+                                camera.focus(at: CGPoint(x: nx, y: ny))
+                                Haptics.light()
+                                withAnimation(.easeOut(duration: 0.6).delay(0.35)) {
+                                    focusIndicatorOpacity = 0
+                                }
+                            }
+                    )
+                    .simultaneousGesture(
+                        MagnificationGesture()
+                            .onChanged { value in
+                                camera.setZoom(basePinchZoom * value)
+                            }
+                            .onEnded { _ in
+                                basePinchZoom = camera.zoomFactor
+                            }
+                    )
+
+                // Focus reticle
+                if let pt = focusPoint, focusIndicatorOpacity > 0.01 {
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(Theme.green, lineWidth: 1.8)
+                        .frame(width: 72, height: 72)
+                        .position(pt)
+                        .opacity(focusIndicatorOpacity)
+                        .allowsHitTesting(false)
+                }
+
+                // White shutter flash
+                Color.white
+                    .opacity(shutterFlashOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                // Native Camera Top & Bottom Controls
+                VStack {
+                    // Top bar: Close + Flash
+                    HStack {
+                        Button {
+                            Haptics.light()
+                            closeFullScreenCamera()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 42, height: 42)
+                                .background(.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel(L10n.t("Back to photos", ru: "Назад к фото", ko: "사진으로 돌아가기"))
+
+                        Spacer()
+
+                        Button {
+                            Haptics.light()
+                            camera.cycleFlashMode()
+                        } label: {
+                            Image(systemName: flashIconName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(camera.flashMode == .on ? Color.yellow : .white)
+                                .frame(width: 42, height: 42)
+                                .background(.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel(L10n.t("Flash", ru: "Вспышка", ko: "플래시"))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, topInset + 12)
+
+                    Spacer()
+
+                    // Zoom pills (1x / 2x)
+                    HStack(spacing: 10) {
+                        ForEach([1.0, 2.0], id: \.self) { z in
+                            let selected = abs(camera.zoomFactor - z) < 0.25
+                            Button {
+                                Haptics.light()
+                                camera.setZoom(z)
+                                basePinchZoom = z
+                            } label: {
+                                Text("\(Int(z))×")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(selected ? Color.yellow : .white)
+                                    .frame(width: 34, height: 34)
+                                    .background(.black.opacity(selected ? 0.62 : 0.36), in: Circle())
+                            }
+                        }
+                    }
+                    .padding(.bottom, 18)
+
+                    // Native Bottom Shutter Row
+                    HStack {
+                        // Left: back to photo grid button
+                        Button {
+                            Haptics.light()
+                            closeFullScreenCamera()
+                        } label: {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
+                                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .accessibilityLabel(L10n.t("Photo library", ru: "Галерея", ko: "사진 보관함"))
+
+                        Spacer()
+
+                        // Center: Native iOS Dual-Ring Shutter Button
+                        Button {
+                            Haptics.medium()
+                            triggerShutter()
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .stroke(.white, lineWidth: 4)
+                                    .frame(width: 76, height: 76)
+                                Circle()
+                                    .fill(.white)
+                                    .frame(width: camera.isCapturing ? 56 : 64, height: camera.isCapturing ? 56 : 64)
+                                    .animation(.spring(response: 0.18, dampingFraction: 0.7), value: camera.isCapturing)
+                            }
+                        }
+                        .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                        .accessibilityLabel(L10n.t("Take photo", ru: "Сфотографировать", ko: "사진 촬영"))
+
+                        Spacer()
+
+                        // Right: Flip Camera
+                        Button {
+                            Haptics.light()
+                            camera.toggleCameraPosition()
+                        } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
+                                .background(.white.opacity(0.18), in: Circle())
+                        }
+                        .accessibilityLabel(L10n.t("Switch camera", ru: "Переключить камеру", ko: "카메라 전환"))
+                    }
+                    .padding(.horizontal, 30)
+                    .padding(.bottom, max(bottomInset, 20) + 18)
+                }
+                .opacity(showFullScreenControls ? 1 : 0)
+            }
+            .frame(width: max(1, activeRect.width), height: max(1, activeRect.height))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .position(x: activeRect.midX, y: activeRect.midY)
+            .transition(
+                .asymmetric(
+                    insertion: .scale(scale: 0.34, anchor: UnitPoint(
+                        x: max(0.05, min(0.95, cameraTileFrame.midX / max(screenSize.width, 1))),
+                        y: max(0.05, min(0.95, cameraTileFrame.midY / max(screenSize.height, 1)))
+                    )).combined(with: .opacity),
+                    removal: .scale(scale: 0.34, anchor: UnitPoint(
+                        x: max(0.05, min(0.95, cameraTileFrame.midX / max(screenSize.width, 1))),
+                        y: max(0.05, min(0.95, cameraTileFrame.midY / max(screenSize.height, 1)))
+                    )).combined(with: .opacity)
+                )
+            )
+            .zIndex(20)
+        }
+    }
+
+    private var flashIconName: String {
+        switch camera.flashMode {
+        case .auto: return "bolt.badge.automatic.fill"
+        case .on: return "bolt.fill"
+        case .off: return "bolt.slash.fill"
+        @unknown default: return "bolt.badge.automatic.fill"
+        }
+    }
+
+    // MARK: - Limited / Denied Library Helpers
+
+    private var limitedLibraryBanner: some View {
+        HStack(spacing: 10) {
+            Text(L10n.t("Showing selected photos", ru: "Показаны выбранные фото", ko: "선택한 사진만 표시 중"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button(L10n.t("Choose more", ru: "Выбрать ещё", ko: "더 선택")) {
+                showSystemPhotosPicker = true
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.greenDark)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private var photoPermissionCard: some View {
+        VStack(spacing: 10) {
+            Text(L10n.t(
+                "Allow photo library access to see your recent photos right here.",
+                ru: "Разрешите доступ к фото, чтобы недавние снимки сразу отображались в сетке.",
+                ko: "최근 사진을 바로 보려면 사진 보관함 접근을 허용해 주세요."
+            ))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+
+            HStack(spacing: 10) {
+                Button(L10n.t("System Picker", ru: "Выбрать фото", ko: "사진 선택")) {
+                    showSystemPhotosPicker = true
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Theme.green, in: Capsule())
+
+                Button(L10n.t("Settings", ru: "Настройки", ko: "설정")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.greenDark)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Theme.green.opacity(0.14), in: Capsule())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: - Actions & Gestures
+
+    private var sheetDragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard !isCameraFullScreen else { return }
+                let dy = value.translation.height
+                if dy < 0 && !isSheetExpanded {
+                    dragOffset = dy * 0.45
+                } else {
+                    dragOffset = dy
+                }
+            }
+            .onEnded { value in
+                guard !isCameraFullScreen else { return }
+                let dy = value.translation.height
+                let velocity = value.predictedEndTranslation.height - dy
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    if dy < -70 || velocity < -260 {
+                        isSheetExpanded = true
+                        dragOffset = 0
+                    } else if dy > 130 || velocity > 380 {
+                        if isSheetExpanded && dy < 220 {
+                            isSheetExpanded = false
+                            dragOffset = 0
+                        } else {
+                            dragOffset = 0
+                            dismissOverlay()
+                        }
+                    } else {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+
+    private func openFullScreenCamera() {
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+            isCameraFullScreen = true
+        }
+        withAnimation(.easeOut(duration: 0.22).delay(0.14)) {
+            showFullScreenControls = true
+        }
+    }
+
+    private func closeFullScreenCamera() {
+        withAnimation(.easeOut(duration: 0.14)) {
+            showFullScreenControls = false
+        }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+            isCameraFullScreen = false
+        }
+    }
+
+    private func triggerShutter() {
+        withAnimation(.easeOut(duration: 0.08)) {
+            shutterFlashOpacity = 0.72
+        }
+        withAnimation(.easeOut(duration: 0.24).delay(0.08)) {
+            shutterFlashOpacity = 0
+        }
+
+        if camera.isAvailable && camera.isAuthorized {
+            camera.capturePhoto { image in
+                if let image {
+                    deliverImage(image)
+                }
+            }
+        } else {
+            // Simulator or no hardware camera fallback: open system picker
+            closeFullScreenCamera()
+            showSystemPhotosPicker = true
+        }
+    }
+
+    private func deliverImage(_ image: UIImage) {
+        dismissOverlay {
+            onImagePicked(image)
+        }
+    }
+
+    private func dismissOverlay(completion: (() -> Void)? = nil) {
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.90)) {
+            showFullScreenControls = false
+            isCameraFullScreen = false
+            isSheetVisible = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+            isPresented = false
+            completion?()
+        }
+    }
+}

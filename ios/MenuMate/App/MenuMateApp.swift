@@ -83,5 +83,19 @@ struct RootTabView: View {
             MascotPickerView(appState: appState, isFirstLaunch: false)
                 .presentationDetents([.large])
         }
+        .overlay {
+            if appState.showMenuPhotoSheet {
+                MenuPhotoAttachmentOverlay(
+                    isPresented: $appState.showMenuPhotoSheet,
+                    onImagePicked: { image in
+                        Task { await appState.scanMenu(image: image) }
+                    },
+                    onSampleMenu: {
+                        Task { await appState.scanSampleMenu() }
+                    }
+                )
+                .zIndex(999)
+            }
+        }
     }
 }

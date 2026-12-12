@@ -45,6 +45,7 @@ final class AppState {
     var dishSheet: DishSheetSelection?
     var showServer: ShowServerSelection?
     var showAuthSheet = false
+    var showMenuPhotoSheet = false
 
     func selectMascot(_ mascot: MascotCharacter) {
         selectedMascot = mascot

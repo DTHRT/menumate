@@ -237,12 +237,22 @@ struct ChatView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
 
-                    composerBar
-                        .padding(.horizontal, 14)
-                        .padding(.top, activeMultiOrderContext == nil ? 8 : 0)
-                        .padding(.bottom, 10)
+                    if shouldShowStartPhotoCTA {
+                        startPhotoCTABar
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 12)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        composerBar
+                            .padding(.horizontal, 14)
+                            .padding(.top, activeMultiOrderContext == nil ? 8 : 0)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
                 .animation(.spring(response: 0.32, dampingFraction: 0.84), value: activeMultiOrderContext?.totalCount ?? 0)
+                .animation(.spring(response: 0.34, dampingFraction: 0.86), value: shouldShowStartPhotoCTA)
             }
             .toolbar(.hidden, for: .navigationBar)
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
@@ -1212,31 +1222,53 @@ struct ChatView: View {
         .padding(.top, 34)
     }
 
-    // MARK: - Floating Liquid Glass Composer Bar
+    // MARK: - Welcome Green CTA ("Add menu photo") & Floating Liquid Glass Composer Bar
+
+    private var shouldShowStartPhotoCTA: Bool {
+        appState.onboardingStep == 3
+            && appState.busyLabel == nil
+            && !appState.messages.contains(where: { $0.scan != nil || $0.imageJPEG != nil })
+            && appState.messages.last?.role == .assistant
+    }
+
+    private var startPhotoCTABar: some View {
+        Button {
+            Haptics.medium()
+            isInputFocused = false
+            isAutoScrollEnabled = true
+            appState.showMenuPhotoSheet = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                Text(L10n.t("Add menu photo", ru: "Добавить фото меню", ko: "메뉴 사진 추가"))
+                    .font(.headline.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+                LinearGradient(
+                    colors: [Theme.green, Theme.greenDark],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: Capsule()
+            )
+            .shadow(color: Theme.greenDark.opacity(0.28), radius: 14, y: 6)
+        }
+        .buttonStyle(BouncyButtonStyle(scale: 0.96))
+        .accessibilityLabel(L10n.t("Add menu photo", ru: "Добавить фото меню", ko: "메뉴 사진 추가"))
+    }
 
     private var composerBar: some View {
         GlassGroup(spacing: 10) {
             HStack(alignment: .bottom, spacing: 10) {
-                Menu {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button {
-                            showCamera = true
-                        } label: {
-                            Label(L10n.t("Take Menu Photo", ru: "Сфотографировать меню", ko: "메뉴판 촬영"), systemImage: "camera")
-                        }
-                    }
-                    Button {
-                        showPhotoPicker = true
-                    } label: {
-                        Label(L10n.t("Choose from Photos", ru: "Выбрать из галереи", ko: "사진에서 선택"), systemImage: "photo.on.rectangle")
-                    }
-                    Button {
-                        Haptics.medium()
-                        isAutoScrollEnabled = true
-                        Task { await appState.scanSampleMenu() }
-                    } label: {
-                        Label(L10n.t("Try Sample Korean Menu", ru: "Пример корейского меню", ko: "샘플 한국 메뉴 체험"), systemImage: "sparkles")
-                    }
+                Button {
+                    Haptics.light()
+                    isInputFocused = false
+                    isAutoScrollEnabled = true
+                    appState.showMenuPhotoSheet = true
                 } label: {
                     Image(systemName: "camera")
                         .font(.system(size: 16, weight: .semibold))
@@ -1247,8 +1279,9 @@ struct ChatView: View {
                             interactive: true
                         )
                 }
+                .buttonStyle(BouncyButtonStyle(scale: 0.92))
                 .disabled(appState.onboardingStep != 3 || appState.busyLabel != nil)
-                .accessibilityLabel(L10n.t("Scan or attach menu photo", ru: "Сфотографировать или прикрепить меню", ko: "메뉴 사진 촬영 또는 첨부"))
+                .accessibilityLabel(L10n.t("Add menu photo", ru: "Добавить фото меню", ko: "메뉴 사진 추가"))
 
                 TextField(
                     appState.onboardingStep == 3
