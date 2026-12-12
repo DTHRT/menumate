@@ -24,7 +24,7 @@ struct DiaryView: View {
                     await appState.loadDiary()
                 }
             }
-            .navigationTitle("Food Diary")
+            .navigationTitle(L10n.t("Food Diary", ru: "Дневник еды", ko: "푸드 일기"))
             .navigationBarTitleDisplayMode(.large)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
@@ -39,12 +39,12 @@ struct DiaryView: View {
         HStack(spacing: 12) {
             statCard(
                 value: "\(appState.orders.count)",
-                label: "Dishes ordered",
+                label: L10n.t("Dishes ordered", ru: "Заказано блюд", ko: "주문한 메뉴"),
                 icon: "fork.knife"
             )
             statCard(
                 value: "\(appState.scans.count)",
-                label: "Menus scanned",
+                label: L10n.t("Menus scanned", ru: "Отсканировано", ko: "스캔한 메뉴"),
                 icon: "doc.viewfinder"
             )
         }
@@ -82,7 +82,7 @@ struct DiaryView: View {
 
     private var orderedSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: "Dishes You Ordered", icon: "fork.knife")
+            sectionHeader(title: L10n.t("Dishes You Ordered", ru: "Заказанные блюда", ko: "주문한 요리"), icon: "fork.knife")
 
             if appState.orders.isEmpty {
                 HStack(spacing: 14) {
@@ -131,7 +131,7 @@ struct DiaryView: View {
 
     private var scannedSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: "Menus You Scanned", icon: "doc.viewfinder")
+            sectionHeader(title: L10n.t("Menus You Scanned", ru: "Отсканированные меню", ko: "스캔한 메뉴판"), icon: "doc.viewfinder")
 
             if appState.scans.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {

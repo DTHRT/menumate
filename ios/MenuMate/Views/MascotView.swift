@@ -6,8 +6,8 @@ enum MascotShape {
     case roundedRect(CGFloat)
 }
 
-/// Renders one of the 5 MenuMate characters with dynamic pose sprites (`happy`, `think`, `warn`, `celebrate`)
-/// and subtle Duolingo-style breathing & bounce animations.
+/// Renders one of the 5 MenuMate characters with dynamic pose sprites (`happy`, `think`, `warn`, `celebrate`),
+/// subtle breathing, natural periodic blinking, and playful bounce animations.
 struct MascotView: View {
     let character: MascotCharacter
     var mood: MascotMood = .happy
@@ -16,6 +16,7 @@ struct MascotView: View {
     var shape: MascotShape = .circle
 
     @State private var isBreathing = false
+    @State private var isBlinking = false
     @State private var bounceScale: CGFloat = 1.0
 
     var body: some View {
@@ -23,6 +24,21 @@ struct MascotView: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
+            .overlay {
+                if isBlinking {
+                    // Subtle soft eyelid-blink squash cue aligned over the upper eye zone
+                    HStack(spacing: size * 0.14) {
+                        Capsule()
+                            .fill(Theme.textPrimary.opacity(0.55))
+                            .frame(width: max(3, size * 0.11), height: max(1.5, size * 0.032))
+                        Capsule()
+                            .fill(Theme.textPrimary.opacity(0.55))
+                            .frame(width: max(3, size * 0.11), height: max(1.5, size * 0.032))
+                    }
+                    .offset(y: -size * 0.13)
+                    .transition(.opacity)
+                }
+            }
 
         Group {
             switch shape {
@@ -59,12 +75,31 @@ struct MascotView: View {
                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 12, y: 5)
             }
         }
-        .scaleEffect(bounceScale * (animated && isBreathing ? 1.03 : 1.0))
+        .scaleEffect(
+            x: bounceScale * (animated && isBreathing ? 1.025 : 1.0) * (isBlinking ? 1.03 : 1.0),
+            y: bounceScale * (animated && isBreathing ? 1.03 : 1.0) * (isBlinking ? 0.93 : 1.0),
+            anchor: .bottom
+        )
         .offset(y: animated && isBreathing ? -2.0 : 0.5)
         .onAppear {
             guard animated else { return }
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                 isBreathing = true
+            }
+        }
+        .task(id: animated) {
+            guard animated else { return }
+            // Natural periodic blink loop (every 3.0–5.0s, occasional cute double-blink)
+            while !Task.isCancelled {
+                let pause = Double.random(in: 3.0...5.0)
+                try? await Task.sleep(for: .seconds(pause))
+                if Task.isCancelled { break }
+                await performSingleBlink()
+                if Int.random(in: 0..<5) == 0 {
+                    try? await Task.sleep(for: .milliseconds(130))
+                    if Task.isCancelled { break }
+                    await performSingleBlink()
+                }
             }
         }
         .onChange(of: mood) { _, _ in
@@ -74,6 +109,17 @@ struct MascotView: View {
             triggerBounce()
         }
         .accessibilityLabel("\(character.displayName) the \(character.species.lowercased())")
+    }
+
+    @MainActor
+    private func performSingleBlink() async {
+        withAnimation(.easeIn(duration: 0.065)) {
+            isBlinking = true
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        withAnimation(.easeOut(duration: 0.09)) {
+            isBlinking = false
+        }
     }
 
     private func triggerBounce() {

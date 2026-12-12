@@ -13,9 +13,26 @@ struct TasteProfileView: View {
     @State private var savedToast = false
     @State private var errorMessage: String?
 
+    @State private var l10n = L10n.shared
+
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker(
+                        L10n.t("Language", ru: "Язык", ko: "언어"),
+                        selection: $l10n.language
+                    ) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.vertical, 2)
+                } header: {
+                    Label(L10n.t("Language", ru: "Язык", ko: "언어"), systemImage: "globe")
+                }
+
                 Section {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 14) {
@@ -36,7 +53,7 @@ struct TasteProfileView: View {
                                     .lineLimit(2)
                             }
                             Spacer(minLength: 4)
-                            Button("Switch") {
+                            Button(L10n.t("Switch", ru: "Сменить", ko: "변경")) {
                                 Haptics.light()
                                 appState.showMascotPicker = true
                             }
@@ -81,7 +98,7 @@ struct TasteProfileView: View {
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Label("Your Food Buddy", systemImage: "sparkles")
+                    Label(L10n.t("Your Food Buddy", ru: "Ваш компаньон", ko: "나의 푸드 버디"), systemImage: "sparkles")
                 }
 
                 Section {
@@ -92,7 +109,7 @@ struct TasteProfileView: View {
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer()
                             if spice == 0 {
-                                Text("Mild only")
+                                Text(L10n.t("Mild only", ru: "Без остроты", ko: "안 매운 음식"))
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Theme.greenDark)
                                     .padding(.horizontal, 10)
@@ -151,26 +168,34 @@ struct TasteProfileView: View {
                     }
                     .padding(.vertical, 6)
                 } header: {
-                    Label("Spice Tolerance", systemImage: "flame")
+                    Label(L10n.t("Spice Tolerance", ru: "Острота", ko: "매운맛 선호도"), systemImage: "flame")
                 }
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         TextField(
-                            "e.g. peanuts, shellfish, dairy, sesame, gluten…",
+                            L10n.t(
+                                "e.g. peanuts, shellfish, dairy, sesame, gluten…",
+                                ru: "например: арахис, морепродукты, молоко, кунжут, глютен…",
+                                ko: "예: 땅콩, 갑각류, 유제품, 참깨, 글루텐…"
+                            ),
                             text: $allergiesText,
                             axis: .vertical
                         )
                         .lineLimit(3...5)
                         .font(.subheadline)
 
-                        Text("Write any allergies or intolerances freely (comma-separated). MenuMate strictly filters and warns you.")
+                        Text(L10n.t(
+                            "Write any allergies or intolerances freely (comma-separated). MenuMate strictly filters and warns you.",
+                            ru: "Укажите аллергии через запятую. MenuMate строго отфильтрует блюда и предупредит вас.",
+                            ko: "알레르기나 못 먹는 재료를 쉼표로 적어주세요. MenuMate가 엄격하게 걸러드려요."
+                        ))
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Label("Allergies", systemImage: "exclamationmark.shield")
+                    Label(L10n.t("Allergies", ru: "Аллергии", ko: "알레르기"), systemImage: "exclamationmark.shield")
                 }
 
                 Section {
@@ -196,12 +221,16 @@ struct TasteProfileView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
                 } header: {
-                    Label("Diet", systemImage: "leaf")
+                    Label(L10n.t("Diet", ru: "Диета", ko: "식단"), systemImage: "leaf")
                 }
 
                 Section {
                     TextField(
-                        "e.g. crispy pork, noodles, rich broths, seafood, creamy pasta…",
+                        L10n.t(
+                            "e.g. crispy pork, noodles, rich broths, seafood, creamy pasta…",
+                            ru: "например: лапша, наваристые супы, морепродукты, сливочная паста…",
+                            ko: "예: 면 요리, 진한 국물, 해산물, 크림 파스타…"
+                        ),
                         text: $favoritesText,
                         axis: .vertical
                     )
@@ -209,12 +238,16 @@ struct TasteProfileView: View {
                     .font(.subheadline)
                     .padding(.vertical, 2)
                 } header: {
-                    Label("Favorites", systemImage: "heart")
+                    Label(L10n.t("Favorites", ru: "Любимое", ko: "좋아하는 음식"), systemImage: "heart")
                 }
 
                 Section {
                     TextField(
-                        "e.g. cilantro, raw onion, organ meat, overly sweet sauces…",
+                        L10n.t(
+                            "e.g. cilantro, raw onion, organ meat, overly sweet sauces…",
+                            ru: "например: кинза, сырой лук, субпродукты, слишком сладкие соусы…",
+                            ko: "예: 고수, 생양파, 내장, 너무 단 소스…"
+                        ),
                         text: $dislikesText,
                         axis: .vertical
                     )
@@ -222,14 +255,22 @@ struct TasteProfileView: View {
                     .font(.subheadline)
                     .padding(.vertical, 2)
                 } header: {
-                    Label("Dislikes", systemImage: "hand.thumbsdown")
+                    Label(L10n.t("Dislikes", ru: "Не люблю", ko: "싫어하는 음식"), systemImage: "hand.thumbsdown")
                 }
 
                 Section {
-                    TextField("e.g. love crispy textures, prefer local specialties", text: $notes, axis: .vertical)
+                    TextField(
+                        L10n.t(
+                            "e.g. love crispy textures, prefer local specialties",
+                            ru: "например: люблю хрустящее, предпочитаю местную кухню",
+                            ko: "예: 바삭한 식감을 좋아해요, 현지 대표 메뉴 선호"
+                        ),
+                        text: $notes,
+                        axis: .vertical
+                    )
                         .lineLimit(2...4)
                 } header: {
-                    Label("Extra Notes", systemImage: "note.text")
+                    Label(L10n.t("Extra Notes", ru: "Заметки", ko: "추가 메모"), systemImage: "note.text")
                 }
 
                 if let errorMessage {
@@ -249,7 +290,9 @@ struct TasteProfileView: View {
                             if isSaving {
                                 ProgressView().tint(.white)
                             } else {
-                                Text(savedToast ? "✓ Saved to Supabase" : "Save taste profile")
+                                Text(savedToast
+                                     ? L10n.t("✓ Saved", ru: "✓ Сохранено", ko: "✓ 저장됨")
+                                     : L10n.t("Save taste profile", ru: "Сохранить профиль", ko: "취향 프로필 저장"))
                                     .font(.headline.weight(.bold))
                             }
                             Spacer()
@@ -292,7 +335,7 @@ struct TasteProfileView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AmbientGreenBackdrop())
-            .navigationTitle("Settings")
+            .navigationTitle(L10n.t("Settings", ru: "Настройки", ko: "설정"))
             .onAppear(perform: syncFromProfile)
             .task(id: appState.profile) {
                 syncFromProfile()
@@ -329,15 +372,20 @@ struct TasteProfileView: View {
     }
 
     private func spiceLabel(for level: Int) -> String {
-        TasteOptions.spiceLevels.first { $0.value == level }?.label ?? "Mild"
+        switch level {
+        case 0: return L10n.t("No spice", ru: "Без остроты", ko: "맵지 않게")
+        case 1: return L10n.t("Mild", ru: "Лёгкая острота", ko: "약간 매콤")
+        case 2: return L10n.t("Medium", ru: "Средняя острота", ko: "보통 매운맛")
+        default: return L10n.t("Bring the heat", ru: "Очень острое", ko: "아주 매운맛")
+        }
     }
 
     private func shortSpiceLabel(for level: Int) -> String {
         switch level {
-        case 0: return "None"
-        case 1: return "Mild"
-        case 2: return "Medium"
-        default: return "Hot"
+        case 0: return L10n.t("None", ru: "Нет", ko: "안 매움")
+        case 1: return L10n.t("Mild", ru: "Лёгкая", ko: "약간")
+        case 2: return L10n.t("Medium", ru: "Средняя", ko: "보통")
+        default: return L10n.t("Hot", ru: "Остро", ko: "매움")
         }
     }
 

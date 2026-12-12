@@ -306,12 +306,15 @@ actor SupabaseClient {
             let task: String
             let messages: [Msg]
             let context: ChatContext
+            let user_language: String
         }
+        let userLang = await MainActor.run { L10n.currentPromptLanguage() }
         let body = try JSONEncoder().encode(
             Payload(
                 task: task,
                 messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
-                context: context
+                context: context,
+                user_language: userLang
             )
         )
         let data = try await request(
@@ -328,7 +331,8 @@ actor SupabaseClient {
     }
 
     func invokeRecommend(path: String, sample: Bool) async throws -> RecommendFunctionResponse {
-        let payload: [String: Any] = ["path": path, "sample": sample]
+        let userLang = await MainActor.run { L10n.currentPromptLanguage() }
+        let payload: [String: Any] = ["path": path, "sample": sample, "user_language": userLang]
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await request(
             path: "/functions/v1/recommend",
@@ -349,11 +353,13 @@ actor SupabaseClient {
         message: String,
         exclude: [Int]
     ) async throws -> RecommendFunctionResponse {
+        let userLang = await MainActor.run { L10n.currentPromptLanguage() }
         let payload: [String: Any] = [
             "scan_id": scanId,
             "request": requestText,
             "message": message,
-            "exclude": exclude
+            "exclude": exclude,
+            "user_language": userLang
         ]
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await request(

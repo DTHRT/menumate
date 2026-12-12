@@ -14,6 +14,9 @@ struct ChatView: View {
     @State private var isNearBottom = true
     @State private var scrollTask: Task<Void, Never>?
     @State private var lastStreamScrollAt: Date = .distantPast
+    @State private var mascotWalkOffset: CGFloat = -96
+    @State private var mascotHopY: CGFloat = 0
+    @State private var mascotWaddle: Double = 0
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -118,6 +121,8 @@ struct ChatView: View {
                                     animated: true,
                                     shape: .plain
                                 )
+                                .rotationEffect(.degrees(mascotWaddle), anchor: .bottom)
+                                .offset(x: mascotWalkOffset, y: mascotHopY)
                                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 6, y: 2)
 
                                 HStack(spacing: 3) {
@@ -170,6 +175,9 @@ struct ChatView: View {
                     .padding(.bottom, 10)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear {
+                playMascotWalkIn()
+            }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -188,6 +196,36 @@ struct ChatView: View {
                     Task { await appState.scanMenu(image: image) }
                 }
             }
+        }
+    }
+
+    private func playMascotWalkIn() {
+        mascotWalkOffset = -96
+        mascotHopY = 0
+        mascotWaddle = -9
+
+        Task { @MainActor in
+            let steps: [(x: CGFloat, tilt: Double)] = [
+                (-64, 9),
+                (-32, -8),
+                (-8, 6),
+                (0, 0)
+            ]
+            for (idx, step) in steps.enumerated() {
+                withAnimation(.easeOut(duration: 0.10)) {
+                    mascotHopY = idx == steps.count - 1 ? -5 : -9
+                }
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                    mascotWalkOffset = step.x
+                    mascotWaddle = step.tilt
+                }
+                try? await Task.sleep(for: .milliseconds(105))
+                withAnimation(.spring(response: 0.20, dampingFraction: 0.62)) {
+                    mascotHopY = 0
+                }
+                try? await Task.sleep(for: .milliseconds(95))
+            }
+            Haptics.light()
         }
     }
 
@@ -398,7 +436,11 @@ struct ChatView: View {
                     Image(systemName: "list.bullet.rectangle.portrait")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.green)
-                    Text("Full translated menu (\(scan.result.dishes.count))")
+                    Text(L10n.t(
+                        "Full translated menu (\(scan.result.dishes.count))",
+                        ru: "Всё меню (\(scan.result.dishes.count))",
+                        ko: "전체 번역 메뉴 (\(scan.result.dishes.count))"
+                    ))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.greenDark)
                     Spacer()
@@ -559,7 +601,13 @@ struct ChatView: View {
                 .accessibilityLabel("Scan or attach menu photo")
 
                 TextField(
-                    appState.onboardingStep == 3 ? "Ask \(appState.selectedMascot.displayName) or snap a menu…" : "Type your answer…",
+                    appState.onboardingStep == 3
+                        ? L10n.t(
+                            "Ask \(appState.selectedMascot.displayName) or snap a menu…",
+                            ru: "Спроси \(appState.selectedMascot.displayName) или сфоткай меню…",
+                            ko: "\(appState.selectedMascot.displayName)에게 물어보거나 메뉴를 찍어보세요…"
+                        )
+                        : L10n.t("Type your answer…", ru: "Введите ответ…", ko: "답변을 입력하세요…"),
                     text: $inputText,
                     axis: .vertical
                 )
@@ -740,7 +788,7 @@ private struct DishPicksCarouselView: View {
                     }
 
                     HStack(spacing: 4) {
-                        Text("View details")
+                        Text(L10n.t("View details", ru: "Подробнее", ko: "상세 보기"))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }

@@ -69,13 +69,14 @@ Deno.serve(async (req) => {
     const { data: { user } } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
     if (!user) return json({ error: "Not signed in" }, 401);
 
-    const { task = "chat", messages = [], context = {} } = await req.json();
+    const { task = "chat", messages = [], context = {}, user_language = "" } = await req.json();
     const [{ data: profile }, { data: orders }] = await Promise.all([
       supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
       supabase.from("orders").select("dish_name, english_name").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
     ]);
 
     const facts = [
+      user_language ? `User's preferred app language: ${user_language}. Write reply and quick_replies in ${user_language} unless the user writes in another language.` : "",
       `Current profile: ${profile ? JSON.stringify(profile) : "none yet"}`,
       `Recently ordered: ${JSON.stringify((orders ?? []).map((o) => o.english_name || o.dish_name))}`,
       context.dish ? `The user just chose to order: ${JSON.stringify(context.dish)} at a restaurant in ${context.country || "unknown country"} (menu language: ${context.language || "unknown"}).` : "",
