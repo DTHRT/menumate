@@ -4,7 +4,7 @@ import { dishViolatesProfile, type UserProfile } from "./diet.ts";
 // Keyword picks over an already-read menu, used when OpenAI is down or returns nothing.
 // Strictly respects diet & allergies — returns fewer than 3 (or 0) rather than violating diet.
 // deno-lint-ignore no-explicit-any
-export function offlineRepick(dishes: any[], profile: UserProfile, request: string, exclude: number[]) {
+export function offlineRepick(dishes: any[], profile: UserProfile, request: string, exclude: number[], userLanguage = "") {
   const spice = profile?.spice ?? 1;
   const allergies = profile?.allergies ?? [];
   const syn: Record<string, string> = {
@@ -46,14 +46,25 @@ export function offlineRepick(dishes: any[], profile: UserProfile, request: stri
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
 
-  return scored.map(({ index, d, hits }) => ({
-    index,
-    reason: `${hits ? `Matches "${request}"` : "Fits your taste"}${(d.spice ?? 0) <= spice ? ", mild enough" : ""}${allergies.length ? `, no ${allergies.join("/").toLowerCase()}` : ""}.`,
-    ingredients: [],
-    story: "",
-    people_say: "",
-    wiki_title: d.english_name,
-  }));
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  return scored.map(({ index, d, hits }) => {
+    let reason: string;
+    if (lang === "russian") {
+      reason = `${hits ? `Подходит под «${request}»` : "Подходит под ваш вкус"}${(d.spice ?? 0) <= spice ? ", комфортная острота" : ""}${allergies.length ? `, без ${allergies.join("/").toLowerCase()}` : ""}.`;
+    } else if (lang === "korean") {
+      reason = `${hits ? `"${request}" 요청에 잘 맞아요` : "취향에 잘 맞아요"}${(d.spice ?? 0) <= spice ? ", 맵기도 적당해요" : ""}${allergies.length ? `, ${allergies.join("/").toLowerCase()} 제외` : ""}.`;
+    } else {
+      reason = `${hits ? `Matches "${request}"` : "Fits your taste"}${(d.spice ?? 0) <= spice ? ", mild enough" : ""}${allergies.length ? `, no ${allergies.join("/").toLowerCase()}` : ""}.`;
+    }
+    return {
+      index,
+      reason,
+      ingredients: [],
+      story: "",
+      people_say: "",
+      wiki_title: d.english_name,
+    };
+  });
 }
 
 // Rule-based picks over the cached sample menu, used when OpenAI is unavailable.
