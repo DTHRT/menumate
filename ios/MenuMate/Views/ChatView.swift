@@ -9,6 +9,8 @@ struct ChatView: View {
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var expandedMenus: Set<String> = []
+    @State private var selectedMenuCategory: [String: MenuCategory] = [:]
+    @State private var selectedOrderQuantities: [String: [Int: Int]] = [:]
     @State private var isAutoScrollEnabled = true
     @State private var userIsDragging = false
     @State private var isNearBottom = true
@@ -224,10 +226,23 @@ struct ChatView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                composerBar
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 10)
+                VStack(spacing: 8) {
+                    if let activeOrderBar = activeMultiOrderContext {
+                        floatingOrderBar(
+                            messageId: activeOrderBar.messageId,
+                            scan: activeOrderBar.scan,
+                            quantities: activeOrderBar.quantities
+                        )
+                        .padding(.horizontal, 14)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
+                    composerBar
+                        .padding(.horizontal, 14)
+                        .padding(.top, activeMultiOrderContext == nil ? 8 : 0)
+                        .padding(.bottom, 10)
+                }
+                .animation(.spring(response: 0.32, dampingFraction: 0.84), value: activeMultiOrderContext?.totalCount ?? 0)
             }
             .toolbar(.hidden, for: .navigationBar)
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
@@ -727,8 +742,170 @@ struct ChatView: View {
 
     // MARK: - Full Translated Menu Accordion
 
+    private struct ActiveOrderContext {
+        let messageId: String
+        let scan: ScanPayload
+        let quantities: [Int: Int]
+        var totalCount: Int { quantities.values.reduce(0, +) }
+    }
+
+    private var activeMultiOrderContext: ActiveOrderContext? {
+        for message in appState.messages.reversed() {
+            guard let scan = message.scan,
+                  let qtyMap = selectedOrderQuantities[message.id],
+                  !qtyMap.isEmpty else { continue }
+            return ActiveOrderContext(messageId: message.id, scan: scan, quantities: qtyMap)
+        }
+        return nil
+    }
+
+    private func toggleDishSelection(messageId: String, dishIndex: Int) {
+        Haptics.light()
+        var map = selectedOrderQuantities[messageId] ?? [:]
+        if map[dishIndex] != nil {
+            map.removeValue(forKey: dishIndex)
+        } else {
+            map[dishIndex] = 1
+        }
+        if map.isEmpty {
+            selectedOrderQuantities.removeValue(forKey: messageId)
+        } else {
+            selectedOrderQuantities[messageId] = map
+        }
+    }
+
+    private func adjustDishQuantity(messageId: String, dishIndex: Int, delta: Int) {
+        Haptics.light()
+        var map = selectedOrderQuantities[messageId] ?? [:]
+        let next = (map[dishIndex] ?? 0) + delta
+        if next <= 0 {
+            map.removeValue(forKey: dishIndex)
+        } else {
+            map[dishIndex] = min(20, next)
+        }
+        if map.isEmpty {
+            selectedOrderQuantities.removeValue(forKey: messageId)
+        } else {
+            selectedOrderQuantities[messageId] = map
+        }
+    }
+
+    private func openMultiOrderSheet(scan: ScanPayload, quantities: [Int: Int]) {
+        Haptics.medium()
+        let items: [OrderItem] = quantities.keys.sorted().compactMap { idx in
+            guard idx >= 0 && idx < scan.result.dishes.count,
+                  let qty = quantities[idx], qty > 0 else { return nil }
+            return OrderItem(dish: scan.result.dishes[idx], quantity: qty)
+        }
+        guard !items.isEmpty else { return }
+        appState.showServer = ShowServerSelection(
+            items: items,
+            language: scan.result.restaurantLanguage
+        )
+    }
+
+    private func formattedSubtotal(scan: ScanPayload, quantities: [Int: Int]) -> String? {
+        var total = 0
+        var hasPrice = false
+        for (idx, qty) in quantities {
+            guard idx >= 0 && idx < scan.result.dishes.count,
+                  let unit = scan.result.dishes[idx].numericPrice else { continue }
+            total += unit * qty
+            hasPrice = true
+        }
+        guard hasPrice, total > 0 else { return nil }
+        let nf = NumberFormatter()
+        nf.numberStyle = .decimal
+        let formatted = nf.string(from: NSNumber(value: total)) ?? "\(total)"
+        if scan.result.currency?.uppercased() == "KRW" || scan.result.restaurantLanguage == "Korean" {
+            return "\(formatted)원"
+        }
+        if let currency = scan.result.currency, !currency.isEmpty {
+            return "\(formatted) \(currency)"
+        }
+        return formatted
+    }
+
+    private func floatingOrderBar(messageId: String, scan: ScanPayload, quantities: [Int: Int]) -> some View {
+        let totalCount = quantities.values.reduce(0, +)
+        let subtotal = formattedSubtotal(scan: scan, quantities: quantities)
+
+        return HStack(spacing: 10) {
+            Button {
+                Haptics.light()
+                selectedOrderQuantities.removeValue(forKey: messageId)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.black.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear selection")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.t(
+                    "\(totalCount) selected",
+                    ru: "Выбрано: \(totalCount)",
+                    ko: "\(totalCount)개 선택됨"
+                ))
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.textPrimary)
+
+                if let subtotal {
+                    Text(subtotal)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.greenDark)
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Button {
+                openMultiOrderSheet(scan: scan, quantities: quantities)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "text.bubble.fill")
+                        .font(.caption.weight(.bold))
+                    Text(L10n.t(
+                        "Order (\(totalCount))",
+                        ru: "Заказать (\(totalCount))",
+                        ko: "주문하기 (\(totalCount))"
+                    ))
+                    .font(.subheadline.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Theme.green, in: Capsule())
+            }
+            .buttonStyle(BouncyButtonStyle(scale: 0.95))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .mmGlassCard(cornerRadius: 22, tint: Theme.green.opacity(0.10))
+        .shadow(color: Theme.greenDark.opacity(0.12), radius: 12, y: 4)
+    }
+
     private func fullMenuAccordion(scan: ScanPayload, messageId: String, scrollProxy: ScrollViewProxy) -> some View {
         let isOpen = expandedMenus.contains(messageId)
+        let activeCategory = selectedMenuCategory[messageId] ?? .all
+        let quantities = selectedOrderQuantities[messageId] ?? [:]
+
+        // Build ordered category tabs containing only categories present in this menu
+        let indexedDishes = Array(scan.result.dishes.enumerated())
+        var categoryCounts: [MenuCategory: Int] = [:]
+        for (_, dish) in indexedDishes {
+            categoryCounts[dish.resolvedCategory, default: 0] += 1
+        }
+        let availableCategories: [MenuCategory] = [.all] + MenuCategory.allCases.filter {
+            $0 != .all && (categoryCounts[$0] ?? 0) > 0
+        }
+        let filteredDishes = activeCategory == .all
+            ? indexedDishes
+            : indexedDishes.filter { $0.element.resolvedCategory == activeCategory }
+
         return VStack(spacing: 0) {
             Button {
                 Haptics.light()
@@ -779,80 +956,199 @@ struct ChatView: View {
 
             if isOpen {
                 Divider()
+
+                if let notes = scan.result.menuNotes, !notes.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(notes, id: \.self) { note in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "info.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.greenDark)
+                                    .padding(.top, 2)
+                                Text(note)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Theme.greenSoft.opacity(0.45))
+                    Divider()
+                }
+
+                if availableCategories.count > 2 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(availableCategories) { cat in
+                                let count = cat == .all ? scan.result.dishes.count : (categoryCounts[cat] ?? 0)
+                                let isSelected = activeCategory == cat
+                                Button {
+                                    Haptics.light()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                        selectedMenuCategory[messageId] = cat
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: cat.icon)
+                                            .font(.caption2.weight(.semibold))
+                                        Text("\(cat.label) (\(count))")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .foregroundStyle(isSelected ? .white : Theme.greenDark)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        isSelected
+                                            ? AnyShapeStyle(Theme.green)
+                                            : AnyShapeStyle(Theme.greenSoft.opacity(0.65)),
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                    }
+                    Divider()
+                }
+
                 VStack(spacing: 0) {
-                    ForEach(Array(scan.result.dishes.enumerated()), id: \.offset) { idx, dish in
+                    ForEach(Array(filteredDishes.enumerated()), id: \.element.offset) { rowPos, pair in
+                        let idx = pair.offset
+                        let dish = pair.element
                         let rank = scan.result.topPicks.firstIndex { $0.index == idx } ?? -1
                         let pick = rank >= 0 ? scan.result.topPicks[rank] : DishPick(index: idx)
                         let hit = dish.matchingAllergens(for: appState.userAllergies)
                         let dietWarn = dish.dietViolation(for: appState.profile?.diet)
+                        let qty = quantities[idx] ?? 0
+                        let isChecked = qty > 0
+                        let isBeverage = dish.resolvedCategory == .drinks || dish.resolvedCategory == .alcohol
 
-                        Button {
-                            Haptics.light()
-                            appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
-                        } label: {
-                            HStack(spacing: 11) {
-                                DishPhotoView(
-                                    dish: dish,
-                                    imageURLString: pick.image,
-                                    height: 52,
-                                    cornerRadius: 12,
-                                    smallPlaceholder: true
-                                )
-                                .frame(width: 52, height: 52)
+                        HStack(spacing: 10) {
+                            // Multi-select checkbox
+                            Button {
+                                toggleDishSelection(messageId: messageId, dishIndex: idx)
+                            } label: {
+                                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundStyle(isChecked ? Theme.green : Theme.textSecondary.opacity(0.45))
+                                    .frame(width: 28, height: 36)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isChecked ? "Deselect \(dish.englishName)" : "Select \(dish.englishName)")
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(dish.englishName)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Theme.textPrimary)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        if !dish.price.isEmpty {
-                                            Text(dish.price)
-                                                .font(.caption.weight(.medium))
+                            Button {
+                                Haptics.light()
+                                appState.dishSheet = DishSheetSelection(scan: scan, pick: pick, rank: rank)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    DishPhotoView(
+                                        dish: dish,
+                                        imageURLString: pick.image,
+                                        height: 50,
+                                        cornerRadius: 12,
+                                        smallPlaceholder: true
+                                    )
+                                    .frame(width: 50, height: 50)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(alignment: .firstTextBaseline) {
+                                            Text(dish.englishName)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(Theme.textPrimary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            if !dish.price.isEmpty {
+                                                Text(dish.price)
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(Theme.textSecondary)
+                                            }
+                                        }
+                                        HStack(spacing: 4) {
+                                            Text(dish.originalName)
+                                                .lineLimit(1)
+                                            if let portion = dish.portion, !portion.isEmpty {
+                                                Text("· \(portion)")
+                                                    .foregroundStyle(Theme.greenDark)
+                                                    .lineLimit(1)
+                                            } else if !isBeverage || dish.spice > 0 {
+                                                Text("·")
+                                                PeppersView(level: dish.spice)
+                                            }
+                                            if rank >= 0 {
+                                                Text("#\(rank + 1)")
+                                                    .font(.caption2.weight(.bold))
+                                                    .foregroundStyle(Theme.greenDark)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 1)
+                                                    .background(Theme.greenSoft, in: Capsule())
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.textSecondary)
+
+                                        if !hit.isEmpty {
+                                            Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.red)
+                                        } else if let dietWarn {
+                                            Label(dietWarn, systemImage: "exclamationmark.triangle.fill")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.orange)
+                                        } else if !dish.description.isEmpty {
+                                            Text(dish.description)
+                                                .font(.caption)
                                                 .foregroundStyle(Theme.textSecondary)
+                                                .lineLimit(1)
                                         }
-                                    }
-                                    HStack(spacing: 4) {
-                                        Text(dish.originalName)
-                                            .lineLimit(1)
-                                        Text("·")
-                                        PeppersView(level: dish.spice)
-                                        if rank >= 0 {
-                                            Text("#\(rank + 1)")
-                                                .font(.caption2.weight(.bold))
-                                                .foregroundStyle(Theme.greenDark)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 1)
-                                                .background(Theme.greenSoft, in: Capsule())
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.textSecondary)
-
-                                    if !hit.isEmpty {
-                                        Label("Contains \(hit.joined(separator: ", ").lowercased())", systemImage: "exclamationmark.triangle.fill")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.red)
-                                    } else if let dietWarn {
-                                        Label(dietWarn, systemImage: "exclamationmark.triangle.fill")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.orange)
-                                    } else if !dish.description.isEmpty {
-                                        Text(dish.description)
-                                            .font(.caption)
-                                            .foregroundStyle(Theme.textSecondary)
-                                            .lineLimit(1)
                                     }
                                 }
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.plain)
+                            .buttonStyle(.plain)
 
-                        if idx < scan.result.dishes.count - 1 {
-                            Divider().padding(.leading, 76)
+                            if isChecked {
+                                HStack(spacing: 4) {
+                                    Button {
+                                        adjustDishQuantity(messageId: messageId, dishIndex: idx, delta: -1)
+                                    } label: {
+                                        Image(systemName: "minus")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(Theme.greenDark)
+                                            .frame(width: 24, height: 24)
+                                            .background(Theme.greenSoft, in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Text("\(qty)")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .frame(minWidth: 16)
+
+                                    Button {
+                                        adjustDishQuantity(messageId: messageId, dishIndex: idx, delta: 1)
+                                    } label: {
+                                        Image(systemName: "plus")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 24, height: 24)
+                                            .background(Theme.green, in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(isChecked ? Theme.green.opacity(0.06) : Color.clear)
+
+                        if rowPos < filteredDishes.count - 1 {
+                            Divider().padding(.leading, 50)
                         }
                     }
                 }
