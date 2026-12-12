@@ -27,6 +27,9 @@ struct MenuMateApp: App {
 
 struct RootTabView: View {
     @Bindable var appState: AppState
+    @State private var dishSheetDetent: PresentationDetent = .large
+
+    private static let chatDishDetent: PresentationDetent = .fraction(0.86)
 
     var body: some View {
         TabView(selection: $appState.selectedTab) {
@@ -48,6 +51,14 @@ struct RootTabView: View {
                 }
                 .tag(AppTab.taste)
         }
+        .onChange(of: appState.dishSheet?.id) { _, id in
+            if id == nil {
+                dishSheetDetent = appState.selectedTab == .chat ? Self.chatDishDetent : .large
+            }
+        }
+        .onChange(of: appState.selectedTab, initial: true) {
+            dishSheetDetent = appState.selectedTab == .chat ? Self.chatDishDetent : .large
+        }
         .sheet(item: $appState.dishSheet) { selection in
             DishDetailSheet(
                 selection: selection,
@@ -65,7 +76,11 @@ struct RootTabView: View {
                     )
                 }
             )
-            .presentationDetents(appState.selectedTab == .chat ? [.fraction(0.86), .large] : [.large])
+            .presentationDetents(
+                appState.selectedTab == .chat ? [Self.chatDishDetent, .large] : [.large],
+                selection: $dishSheetDetent
+            )
+            .presentationContentInteraction(.resizes)
             .presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $appState.showServer) { selection in
