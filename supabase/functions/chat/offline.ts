@@ -1,6 +1,6 @@
 // Template replies used when OpenAI is unavailable, so the demo keeps working.
 type P = { spice?: number; allergies?: string[]; diet?: string; favorites?: string[]; dislikes?: string[]; notes?: string } | null;
-type Dish = { original_name?: string; english_name?: string };
+type Dish = { original_name?: string; english_name?: string; localized_name?: string };
 
 const ALLERGY: [RegExp, string][] = [
   [/peanut|арахис/i, "Peanuts"], [/tree ?nut|\bnuts?\b|орех/i, "Tree nuts"],
@@ -58,29 +58,68 @@ const summary = (p: ReturnType<typeof parseProfile>) => [
 
 const isKorea = (c?: string, l?: string) => /korea/i.test(c || "") || /korean/i.test(l || "");
 
-function howToOrder(dish: Dish, country?: string, language?: string) {
+function howToOrder(dish: Dish, country?: string, language?: string, userLanguage = "") {
+  const display = dish.localized_name || dish.english_name || dish.original_name || "";
   const name = (dish.original_name || dish.english_name || "이거").replace(/\s*\(.*?\)/g, "");
-  if (isKorea(country, language))
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  if (isKorea(country, language)) {
+    if (lang === "russian") {
+      return {
+        reply: `Как заказать **${display}** в Корее:\n\n- **Позвать официанта:** скажите **«저기요!»** (чогиё) или нажмите кнопку вызова на столе.\n- **Сказать:** **«${name} 하나 주세요»** (… хана чусеё — «одну порцию, пожалуйста»).\n- Закуски (панчхан) и вода бесплатные; оплата обычно на кассе при выходе.\n\n**На столе есть планшет или кнопка вызова?**`,
+        quick_replies: ["Есть планшет", "Есть кнопка вызова", "Нет, ничего"],
+      };
+    }
+    if (lang === "korean") {
+      return {
+        reply: `**${display}** 주문 방법:\n\n- **직원 호출:** **"저기요!"**라고 부르거나 테이블 호출 벨을 눌러주세요.\n- **주문하기:** **"${name} 하나 주세요"**라고 말씀하시면 돼요.\n- 밑반찬과 물은 보통 무료이며, 계산은 나가실 때 카운터에서 해요.\n\n**테이블에 태블릿이나 호출 벨이 있나요?**`,
+        quick_replies: ["태블릿 있어요", "호출 벨 있어요", "둘 다 없어요"],
+      };
+    }
     return {
-      reply: `Here's how to order **${dish.english_name}** in Korea:\n\n- **Call the server:** say **"저기요!"** (jeo-gi-yo, "excuse me!") or press the call bell on your table.\n- **Order:** **"${name} 하나 주세요"** (… hana ju-se-yo), "one ${dish.english_name}, please".\n- Side dishes (banchan) and water are free and refillable; you usually pay at the counter on the way out.\n\n**Is there a tablet or a call bell on your table?**`,
+      reply: `Here's how to order **${display}** in Korea:\n\n- **Call the server:** say **"저기요!"** (jeo-gi-yo, "excuse me!") or press the call bell on your table.\n- **Order:** **"${name} 하나 주세요"** (… hana ju-se-yo), "one ${display}, please".\n- Side dishes (banchan) and water are free and refillable; you usually pay at the counter on the way out.\n\n**Is there a tablet or a call bell on your table?**`,
       quick_replies: ["Yes, there's a tablet", "There's a call bell", "No, nothing"],
     };
+  }
+  if (lang === "russian") {
+    return {
+      reply: `Чтобы заказать **${display}**, покажите официанту **${name}** в меню или нажмите **Показать официанту** ниже.`,
+      quick_replies: [],
+    };
+  }
+  if (lang === "korean") {
+    return {
+      reply: `**${display}**를 주문하려면 메뉴판에서 **${name}**를 가리키거나 아래 **직원에게 보여주기**를 눌러주세요.`,
+      quick_replies: [],
+    };
+  }
   return {
-    reply: `To order **${dish.english_name}**: catch the server's eye, point at **${name}** on the menu, and hold up one finger. Or tap **Show the server** below to show the dish name in the local language.`,
+    reply: `To order **${display}**: catch the server's eye, point at **${name}** on the menu, and hold up one finger. Or tap **Show the server** below to show the dish name in the local language.`,
     quick_replies: [],
   };
 }
 
-export function offlineReply(task: string, messages: { role: string; content: string }[], context: { dish?: Dish; country?: string; language?: string; scanId?: string }, profile: P) {
+export function offlineReply(task: string, messages: { role: string; content: string }[], context: { dish?: Dish; country?: string; language?: string; scanId?: string }, profile: P, userLanguage = "") {
   const users = messages.filter((m) => m.role !== "assistant").map((m) => String(m.content));
   const last = users[users.length - 1] || "";
+  const lang = String(userLanguage || "").trim().toLowerCase();
   if (task === "onboard") {
     const p = parseProfile(users, null);
+    if (lang === "russian") {
+      return { reply: `Сохранил предпочтения! Можно менять в любой момент прямо в чате. Теперь сфотографируй меню 📸`, quick_replies: [], profile_update: p };
+    }
+    if (lang === "korean") {
+      return { reply: `취향을 저장했어요! 언제든 채팅에서 바꿀 수 있어요. 이제 메뉴판을 찍어주세요 📸`, quick_replies: [], profile_update: p };
+    }
     return { reply: `Saved! ${summary(p)}. You can change your preferences anytime, just tell me in the chat. Now snap a photo of a menu 📸`, quick_replies: [], profile_update: p };
   }
-  if (context.scanId && /other|different|another|else|more options|instead|soup|noodle|rice|stew|другие|друго|ещё|еще|покажи|хочу|суп|лапш|рис/i.test(last))
-    return { reply: "Sure, here are other options 👇", quick_replies: [], profile_update: null, repick: last };
-  if (context.dish && /order|закаж|how do i/i.test(last)) return { ...howToOrder(context.dish, context.country, context.language), profile_update: null };
+  if (context.scanId && /other|different|another|else|more options|instead|soup|noodle|rice|stew|другие|друго|ещё|еще|покажи|хочу|суп|лапш|рис|다른|국물/i.test(last))
+    return {
+      reply: lang === "russian" ? "Подбираю другие варианты 👇" : lang === "korean" ? "다른 메뉴를 골라볼게요 👇" : "Sure, here are other options 👇",
+      quick_replies: [],
+      profile_update: null,
+      repick: last,
+    };
+  if (context.dish && /order|закаж|how do i|주문/i.test(last)) return { ...howToOrder(context.dish, context.country, context.language, userLanguage), profile_update: null };
   if (/tablet|планшет|키오스크|kiosk/i.test(last) && !/\bno\b|нет/i.test(last))
     return { reply: `Easy: order right on the tablet 👍\n\n- Look for **${(context.dish?.original_name || "the dish name").replace(/\s*\(.*?\)/g, "")}** or its photo (the language button, often 🌐 or "EN", switches to English).\n- Tap it, set the quantity, then tap **주문하기** (ju-mun-ha-gi, "order").\n- Need water or more side dishes? Many tablets have a **호출** (call staff) button too.`, quick_replies: [], profile_update: null };
   if (/bell|кнопк|звон/i.test(last))

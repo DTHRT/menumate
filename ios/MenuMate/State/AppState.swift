@@ -144,11 +144,27 @@ final class AppState {
         }
     }
 
+    private func sampleMenuQuickReply() -> String {
+        L10n.t("Try a sample Korean menu", ru: "Попробовать пример корейского меню", ko: "샘플 한국 메뉴 체험하기")
+    }
+
+    private func otherOptionsQuickReply() -> String {
+        L10n.t("Other options", ru: "Другие варианты", ko: "다른 메뉴 보기")
+    }
+
+    private func soupQuickReply() -> String {
+        L10n.t("Soup", ru: "Суп", ko: "국물 요리")
+    }
+
     private func welcomeBackMessage() -> ChatMessage {
         ChatMessage(
             role: .assistant,
-            text: "Ready whenever you are. Snap a menu 📸",
-            quickReplies: ["Try a sample Korean menu"],
+            text: L10n.t(
+                "Ready whenever you are. Snap a menu 📸",
+                ru: "Готов помочь! Сфотографируй меню 📸",
+                ko: "준비됐어! 메뉴판을 찍어줘 📸"
+            ),
+            quickReplies: [sampleMenuQuickReply()],
             mood: .happy
         )
     }
@@ -191,6 +207,18 @@ final class AppState {
         await task.value
     }
 
+    func refreshLocalizedChrome() {
+        // Re-localize an untouched welcome or first onboarding message when the user switches UI language.
+        guard messages.count == 1, messages[0].role == .assistant, messages[0].scan == nil else { return }
+        if onboardingStep == 0 {
+            let q = TasteOptions.firstOnboardingQuestion(for: selectedMascot)
+            messages[0] = ChatMessage(role: .assistant, text: q.text, quickReplies: q.quick, mood: .happy)
+        } else if onboardingStep == 3 {
+            messages[0] = welcomeBackMessage()
+            persistChat()
+        }
+    }
+
     func startNewChat() {
         streamTask?.cancel()
         streamingMessageId = nil
@@ -214,7 +242,10 @@ final class AppState {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, busyLabel == nil else { return }
 
-        if onboardingStep == 3, text.localizedCaseInsensitiveContains("sample korean menu") {
+        if onboardingStep == 3,
+           (text.localizedCaseInsensitiveContains("sample korean menu")
+            || text.localizedCaseInsensitiveContains("пример корейского меню")
+            || text.contains("샘플 한국 메뉴")) {
             await scanSampleMenu()
             return
         }
@@ -224,7 +255,7 @@ final class AppState {
 
         if onboardingStep >= 0 && onboardingStep < 2 {
             onboardingStep += 1
-            let nextQ = TasteOptions.onboardingQuestions[onboardingStep]
+            let nextQ = TasteOptions.onboardingQuestion(at: onboardingStep, for: selectedMascot)
             try? await Task.sleep(for: .milliseconds(160))
             await appendAssistantMessage(
                 ChatMessage(role: .assistant, text: nextQ.text, quickReplies: nextQ.quick, mood: .happy)
@@ -232,7 +263,9 @@ final class AppState {
             return
         }
 
-        busyLabel = onboardingStep == 2 ? "Saving your taste…" : "Thinking…"
+        busyLabel = onboardingStep == 2
+            ? L10n.t("Saving your taste…", ru: "Сохраняю предпочтения…", ko: "취향 저장 중…")
+            : L10n.t("Thinking…", ru: "Думаю…", ko: "생각 중…")
 
         do {
             let history = messages.compactMap { msg -> (ChatRole, String)? in
@@ -252,7 +285,7 @@ final class AppState {
                     ChatMessage(
                         role: .assistant,
                         text: "✅ \(res.reply)",
-                        quickReplies: ["Try a sample Korean menu"],
+                        quickReplies: [sampleMenuQuickReply()],
                         mood: .celebrate
                     )
                 )
@@ -264,7 +297,7 @@ final class AppState {
                 }
 
                 if let repick = res.repick, !repick.isEmpty, let scanId = chatContext.scanId {
-                    busyLabel = "Picking new dishes…"
+                    busyLabel = L10n.t("Picking new dishes…", ru: "Подбираю другие блюда…", ko: "다른 요리 고르는 중…")
                     let rec = try await client.invokeRepick(
                         scanId: scanId,
                         requestText: repick,
@@ -272,7 +305,9 @@ final class AppState {
                         exclude: chatContext.shown ?? []
                     )
                     guard let newScanId = rec.scanId, let result = rec.result else {
-                        throw SupabaseError.serverError("Could not pick new dishes.")
+                        throw SupabaseError.serverError(
+                            L10n.t("Could not pick new dishes.", ru: "Не удалось подобрать другие блюда.", ko: "다른 요리를 고르지 못했습니다.")
+                        )
                     }
                     chatContext.dish = nil
                     chatContext.scanId = newScanId
@@ -282,9 +317,11 @@ final class AppState {
                     await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
-                            text: rec.intro ?? (noMatches ? "No matching dishes on this menu." : res.reply),
+                            text: rec.intro ?? (noMatches
+                                ? L10n.t("No matching dishes on this menu.", ru: "В этом меню нет подходящих блюд.", ko: "이 메뉴에 맞는 요리가 없어요.")
+                                : res.reply),
                             scan: ScanPayload(id: newScanId, result: result),
-                            quickReplies: ["Other options"],
+                            quickReplies: [otherOptionsQuickReply()],
                             mood: noMatches ? .warn : .happy
                         )
                     )
@@ -292,7 +329,9 @@ final class AppState {
                     await loadDiary()
                 } else {
                     busyLabel = nil
-                    let prefix = res.profileSaved ? "✅ Updated. " : ""
+                    let prefix = res.profileSaved
+                        ? L10n.t("✅ Updated. ", ru: "✅ Обновлено. ", ko: "✅ 업데이트됨. ")
+                        : ""
                     await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
@@ -320,7 +359,15 @@ final class AppState {
 
     func scanSampleMenu() async {
         guard let data = ImageUtils.sampleMenuJPEG() else {
-            messages.append(ChatMessage(role: .assistant, text: "⚠️ Sample menu image not found in app bundle.", mood: .warn))
+            messages.append(ChatMessage(
+                role: .assistant,
+                text: L10n.t(
+                    "⚠️ Sample menu image not found in app bundle.",
+                    ru: "⚠️ Пример меню не найден в приложении.",
+                    ko: "⚠️ 앱에서 샘플 메뉴 이미지를 찾을 수 없습니다."
+                ),
+                mood: .warn
+            ))
             return
         }
         await scanMenu(jpegData: data, isSample: true)
@@ -328,7 +375,15 @@ final class AppState {
 
     func scanMenu(image: UIImage) async {
         guard let jpeg = ImageUtils.prepareMenuJPEG(from: image) else {
-            messages.append(ChatMessage(role: .assistant, text: "⚠️ Could not process that photo.", mood: .warn))
+            messages.append(ChatMessage(
+                role: .assistant,
+                text: L10n.t(
+                    "⚠️ Could not process that photo.",
+                    ru: "⚠️ Не удалось обработать это фото.",
+                    ko: "⚠️ 사진을 처리할 수 없습니다."
+                ),
+                mood: .warn
+            ))
             return
         }
         await scanMenu(jpegData: jpeg, isSample: false)
@@ -358,7 +413,9 @@ final class AppState {
             let objectPath = try await client.uploadMenuImage(userId: sess.user.id, jpegData: jpegData)
             let rec = try await client.invokeRecommend(path: objectPath, sample: isSample)
             guard let scanId = rec.scanId, let result = rec.result else {
-                throw SupabaseError.serverError("Empty menu analysis.")
+                throw SupabaseError.serverError(
+                    L10n.t("Empty menu analysis.", ru: "Пустой результат анализа меню.", ko: "메뉴 분석 결과가 비어 있습니다.")
+                )
             }
 
             let allergies = userAllergies
@@ -378,8 +435,16 @@ final class AppState {
             let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
             let pickCount = result.topPicks.count
             let scanSummary = pickCount == 0
-                ? "**\(result.dishes.count) dishes**\(langPart) — none strictly match your diet/allergies. Check the full menu below."
-                : "**\(result.dishes.count) dishes**\(langPart) — your **top \(pickCount)**"
+                ? L10n.t(
+                    "**\(result.dishes.count) dishes**\(langPart) — none strictly match your diet/allergies. Check the full menu below.",
+                    ru: "**\(result.dishes.count) позиций**\(langPart) — ни одна строго не подходит под диету/аллергии. Проверь полное меню ниже.",
+                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 식단/알레르기에 꼭 맞는 요리가 없어요. 아래 전체 메뉴를 확인해 주세요."
+                )
+                : L10n.t(
+                    "**\(result.dishes.count) dishes**\(langPart) — your **top \(pickCount)**",
+                    ru: "**\(result.dishes.count) позиций**\(langPart) — твои **топ-\(pickCount)**",
+                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 추천 **TOP \(pickCount)**"
+                )
             statusTask.cancel()
             busyLabel = nil
             if risky || pickCount == 0 { Haptics.warning() } else { Haptics.success() }
@@ -388,20 +453,24 @@ final class AppState {
                     role: .assistant,
                     text: scanSummary,
                     scan: ScanPayload(id: scanId, result: result),
-                    quickReplies: ["Other options", "Soup"],
+                    quickReplies: [otherOptionsQuickReply(), soupQuickReply()],
                     mood: (risky || pickCount == 0) ? .warn : .celebrate
                 )
             )
 
             let flagged = result.dishes.filter { !$0.matchingAllergens(for: allergies).isEmpty }
             if !flagged.isEmpty {
-                let names = flagged.prefix(3).map(\.englishName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
+                let names = flagged.prefix(3).map(\.displayName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
                 let plural = flagged.count > 1 ? "es" : ""
                 await appendAssistantMessage(
                     ChatMessage(
                         role: .assistant,
-                        text: "⚠️ **\(flagged.count) dish\(plural)** may have your allergens (\(names)) — excluded.",
-                        quickReplies: ["Other options", "Soup"],
+                        text: L10n.t(
+                            "⚠️ **\(flagged.count) dish\(plural)** may have your allergens (\(names)) — excluded.",
+                            ru: "⚠️ **\(flagged.count) позиций** могут содержать твои аллергены (\(names)) — исключены.",
+                            ko: "⚠️ **\(flagged.count)개 메뉴**에 알레르기 성분이 있을 수 있어 제외했어요 (\(names))."
+                        ),
+                        quickReplies: [otherOptionsQuickReply(), soupQuickReply()],
                         mood: .warn
                     )
                 )
@@ -416,7 +485,7 @@ final class AppState {
                 ChatMessage(
                     role: .assistant,
                     text: "⚠️ \(error.localizedDescription)",
-                    quickReplies: ["Try a sample Korean menu"],
+                    quickReplies: [sampleMenuQuickReply()],
                     mood: .warn
                 )
             )
@@ -448,11 +517,15 @@ final class AppState {
         messages.append(
             ChatMessage(
                 role: .user,
-                text: "I'll order \(dish.englishName) (\(dish.originalName)). How do I order it here?"
+                text: L10n.t(
+                    "I'll order \(dish.displayName) (\(dish.originalName)). How do I order it here?",
+                    ru: "Закажу \(dish.displayName) (\(dish.originalName)). Как это правильно заказать?",
+                    ko: "\(dish.originalName) (\(dish.displayName)) 주문할게요. 여기서 어떻게 주문하면 될까요?"
+                )
             )
         )
 
-        busyLabel = "Thinking…"
+        busyLabel = L10n.t("Thinking…", ru: "Думаю…", ko: "생각 중…")
 
         do {
             let history = messages.compactMap { msg -> (ChatRole, String)? in
@@ -465,7 +538,11 @@ final class AppState {
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "Saved to diary 📒\n\n\(res.reply)",
+                    text: L10n.t(
+                        "Saved to diary 📒\n\n\(res.reply)",
+                        ru: "Сохранил в дневник 📒\n\n\(res.reply)",
+                        ko: "다이어리에 저장했어요 📒\n\n\(res.reply)"
+                    ),
                     quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
                     mood: .celebrate
                 )
@@ -473,7 +550,7 @@ final class AppState {
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: "Or show your phone 👇",
+                    text: L10n.t("Or show your phone 👇", ru: "Или покажи экран официанту 👇", ko: "또는 직원에게 화면을 보여주세요 👇"),
                     mood: .happy,
                     serveDish: dish,
                     serveLang: selection.scan.result.restaurantLanguage

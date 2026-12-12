@@ -34,7 +34,7 @@ struct DishDetailSheet: View {
                                 height: 260
                             )
                             if selection.rank >= 0 {
-                                Text("#\(selection.rank + 1) Pick")
+                                Text(L10n.t("#\(selection.rank + 1) Pick", ru: "Выбор #\(selection.rank + 1)", ko: "추천 #\(selection.rank + 1)"))
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 12)
@@ -48,7 +48,7 @@ struct DishDetailSheet: View {
 
                             VStack(alignment: .leading, spacing: 16) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(dish.englishName)
+                                    Text(dish.displayName)
                                         .font(.title2.weight(.heavy))
                                         .foregroundStyle(Theme.textPrimary)
 
@@ -61,7 +61,7 @@ struct DishDetailSheet: View {
                                         Text("·")
                                         PeppersView(level: dish.spice)
                                         if let kcal = dish.kcal {
-                                            Text("· ~\(kcal) kcal")
+                                            Text(L10n.t("· ~\(kcal) kcal", ru: "· ~\(kcal) ккал", ko: "· ~\(kcal) kcal"))
                                         }
                                     }
                                     .font(.subheadline)
@@ -72,7 +72,11 @@ struct DishDetailSheet: View {
                                     HStack(alignment: .top, spacing: 12) {
                                         MascotView(character: mascot, mood: .celebrate, size: 54, animated: true, shape: .plain)
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text("WHY \(mascot.displayName.uppercased()) PICKED THIS")
+                                            Text(L10n.t(
+                                                "WHY \(mascot.displayName.uppercased()) PICKED THIS",
+                                                ru: "ПОЧЕМУ \(mascot.displayName.uppercased()) ВЫБРАЛ ЭТО",
+                                                ko: "\(mascot.displayName)의 추천 이유"
+                                            ))
                                                 .font(.caption2.weight(.bold))
                                                 .foregroundStyle(Theme.greenDark)
                                             Text(selection.pick.reason)
@@ -90,10 +94,18 @@ struct DishDetailSheet: View {
                                         Image(systemName: "exclamationmark.triangle.fill")
                                             .foregroundStyle(.red)
                                         let parts = [
-                                            hit.isEmpty ? nil : "Contains \(hit.joined(separator: ", ").lowercased())",
+                                            hit.isEmpty ? nil : L10n.t(
+                                                "Contains \(hit.joined(separator: ", ").lowercased())",
+                                                ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
+                                                ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                            ),
                                             dietWarn
                                         ].compactMap { $0 }.joined(separator: " · ")
-                                        Text("\(parts) — ask staff before ordering.")
+                                        Text(L10n.t(
+                                            "\(parts) — ask staff before ordering.",
+                                            ru: "\(parts) — уточни у официанта перед заказом.",
+                                            ko: "\(parts) — 주문 전 직원에게 확인해 주세요."
+                                        ))
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.red)
                                     }
@@ -110,7 +122,7 @@ struct DishDetailSheet: View {
 
                                 if let ingredients = selection.pick.ingredients, !ingredients.isEmpty {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text("WHAT'S IN IT")
+                                        Text(L10n.t("WHAT'S IN IT", ru: "ЧТО ВНУТРИ", ko: "주요 재료"))
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Theme.textSecondary)
                                         FlowLayout(spacing: 6) {
@@ -129,7 +141,7 @@ struct DishDetailSheet: View {
 
                                 if let story = selection.pick.story, !story.isEmpty {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("A BIT OF HISTORY")
+                                        Text(L10n.t("A BIT OF HISTORY", ru: "НЕМНОГО ИСТОРИИ", ko: "요리 이야기"))
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Theme.textSecondary)
                                         Text(story)
@@ -140,7 +152,7 @@ struct DishDetailSheet: View {
 
                                 if let peopleSay = selection.pick.peopleSay, !peopleSay.isEmpty {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("WHAT PEOPLE SAY")
+                                        Text(L10n.t("WHAT PEOPLE SAY", ru: "ЧТО ГОВОРЯТ ГОСТИ", ko: "사람들의 평가"))
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(Theme.textSecondary)
                                         Text("“\(peopleSay)”")
@@ -240,7 +252,7 @@ private struct PortionPickerSheet: View {
                     Text(L10n.t("Choose portion size", ru: "Выберите размер порции", ko: "사이즈 선택"))
                         .font(.title3.weight(.heavy))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("\(dish.englishName) · \(dish.originalName)")
+                    Text("\(dish.displayName) · \(dish.originalName)")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
@@ -287,13 +299,13 @@ private struct PortionPickerSheet: View {
 
                                     if let kcal = opt.kcal {
                                         HStack(spacing: 6) {
-                                            Text("~\(kcal) kcal")
+                                            Text(L10n.t("~\(kcal) kcal", ru: "~\(kcal) ккал", ko: "~\(kcal) kcal"))
                                                 .font(.caption.weight(.medium))
                                                 .foregroundStyle(Theme.textSecondary)
 
                                             if let delta = opt.kcalDelta, delta != 0 {
                                                 let sign = delta > 0 ? "+" : ""
-                                                Text("\(sign)\(delta) kcal")
+                                                Text(L10n.t("\(sign)\(delta) kcal", ru: "\(sign)\(delta) ккал", ko: "\(sign)\(delta) kcal"))
                                                     .font(.caption2.weight(.bold))
                                                     .foregroundStyle(delta > 0 ? Color.orange : Theme.greenDark)
                                                     .padding(.horizontal, 7)

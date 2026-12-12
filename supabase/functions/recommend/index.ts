@@ -47,7 +47,7 @@ async function addImages(picks: { index: number; wiki_title?: string; image?: st
 const SYSTEM = `You are MenuMate, a strict food & allergy expert who reads restaurant menus in any language.
 Read EVERY SINGLE ITEM on the menu photo — including mains/meat/BBQ, add-ons/extras, appetizers, side dishes, soups/noodles, desserts, soft drinks, AND all alcoholic drinks (soju, beer, draft beer, distilled soju, makgeolli, wine, cocktails, etc.). NEVER skip beverages, alcohol, add-ons, or side items!
 Respond with JSON only, shaped exactly like:
-{"restaurant_language":"Korean","currency":"KRW","menu_notes":["Self-bar fee: 2,000 KRW (elementary school & up)"],"dishes":[{"original_name":"","english_name":"","description":"<=10 words on what it is (include promo/discount note if any)","category":"mains","portion":"700g (2-3 servings)","spice":0,"price":"29,400","kcal":450,"allergens":["Shellfish"],"contains":["seafood"]}],
+{"restaurant_language":"Korean","currency":"KRW","menu_notes":["Self-bar fee: 2,000 KRW (elementary school & up)"],"dishes":[{"original_name":"","english_name":"","localized_name":"","description":"<=10 words on what it is (include promo/discount note if any)","category":"mains","portion":"700g (2-3 servings)","spice":0,"price":"29,400","kcal":450,"allergens":["Shellfish"],"contains":["seafood"]}],
 "country":"South Korea",
 "top_picks":[{"index":0,"reason":"<=10 words why this fits this user","ingredients":["tofu","zucchini","soybean paste"],"story":"1 crisp sentence (<=16 words)","people_say":"1 crisp sentence (<=16 words)","wiki_title":"Doenjang-jjigae"}]}
 Rules:
@@ -65,6 +65,50 @@ Rules:
 - STRICT DIET & ALLERGEN SAFETY: NEVER pick any dish that breaks the user's diet (Vegetarian/Vegan = zero meat/chicken/pork/beef/seafood/meat-broth; Halal/No pork = zero pork; No beef = zero beef; Pescatarian = zero meat/poultry) or contains their allergens or dislikes or exceeds their spice tolerance.
 - top_picks has up to 3 FOOD dishes (avoid picking plain drinks/alcohol unless the menu only has drinks) — return FEWER (2, 1, or 0) if fewer dishes strictly fit the user's diet & allergies! Never pad with unsafe dishes.
 - wiki_title is the exact English Wikipedia article title for the dish.`;
+
+export function buildScanLangNote(userLanguage: string): string {
+  const lang = String(userLanguage || "").trim();
+  if (!lang || lang.toLowerCase() === "english") {
+    return `\nIMPORTANT: Keep "original_name" verbatim as printed on the menu, "english_name" in standard English, and set "localized_name" equal to "english_name".`;
+  }
+  return `\nIMPORTANT: Keep "original_name" verbatim as printed on the menu, keep "english_name" strictly in standard English (for image catalog matching), and keep "category" as one of the exact English enum keys. Write "localized_name" (natural dish name in ${lang}), "description", "portion", "menu_notes", "reason", "story", "people_say", and "ingredients" in ${lang}.`;
+}
+
+export function buildRepickLangNote(userLanguage: string): string {
+  const lang = String(userLanguage || "").trim();
+  if (!lang || lang.toLowerCase() === "english") return "";
+  return `Write "intro", "reason", "ingredients", "story", and "people_say" in ${lang}.`;
+}
+
+export function normalizeDishLocalization(d: Record<string, unknown>, userLanguage: string): Record<string, unknown> {
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  const english = typeof d.english_name === "string" ? d.english_name.trim() : "";
+  const original = typeof d.original_name === "string" ? d.original_name.trim() : "";
+  const rawLoc = typeof d.localized_name === "string" ? d.localized_name.trim() : "";
+  const localized = rawLoc || (!lang || lang === "english" ? (english || original) : "");
+  return localized ? { ...d, localized_name: localized } : { ...d };
+}
+
+export function localizedFallbackIntro(
+  userLanguage: string,
+  empty: boolean,
+  dietLabel: string,
+  request: string,
+): string {
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  if (empty) {
+    if (lang === "russian") {
+      return `В этом меню нет подходящих блюд по запросу «${request || "этому"}» — проверьте полное меню ниже.`;
+    }
+    if (lang === "korean") {
+      return `이 메뉴에서 "${request || "요청하신"}" 조건에 맞는 요리를 찾지 못했어요 — 아래 전체 메뉴를 확인해 주세요.`;
+    }
+    return `No ${dietLabel}dishes matching "${request || "that"}" on this menu — check the full menu below.`;
+  }
+  if (lang === "russian") return "Другие подходящие блюда из этого меню";
+  if (lang === "korean") return "이 메뉴의 다른 추천 요리예요";
+  return "Other picks from this menu";
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -87,7 +131,7 @@ Deno.serve(async (req) => {
 
     if (body.scan_id) {
       const { scan_id, request = "", exclude = [], message = "", user_language = "" } = body;
-      const langNote = user_language ? `Write intro, reasons, story, and people_say in ${user_language}.` : "";
+      const langNote = buildRepickLangNote(user_language);
       const [{ data: old }, { data: profile }] = await Promise.all([
         supabase.from("scans").select("image_path, result").eq("id", scan_id).maybeSingle(),
         supabase.from("profiles").select("spice, allergies, diet, favorites, dislikes, notes").eq("id", user.id).maybeSingle(),
@@ -119,7 +163,7 @@ Deno.serve(async (req) => {
       const aiReturnedUnsafeOnly = rawPicks.length > 0 && picks.length === 0;
 
       if (!ai.ok && !picks.length) {
-        picks = offlineRepick(dishes, profile, String(request), exclude);
+        picks = offlineRepick(dishes, profile, String(request), exclude, String(user_language));
       }
 
       await addImages(picks, dishes);
@@ -132,18 +176,16 @@ Deno.serve(async (req) => {
       let intro = String(out?.intro || "").trim();
       if (picks.length === 0) {
         if (!intro || aiReturnedUnsafeOnly) {
-          intro = `No ${dietLabel}dishes matching "${request || "that"}" on this menu — check the full menu below.`;
+          intro = localizedFallbackIntro(user_language, true, dietLabel, String(request));
         }
       } else if (!intro) {
-        intro = "Other picks from this menu";
+        intro = localizedFallbackIntro(user_language, false, dietLabel, String(request));
       }
       return json({ scan_id: scan.id, result, intro });
     }
 
     const { path, sample, user_language = "" } = body;
-    const scanLangNote = user_language && user_language !== "English"
-      ? `\nIMPORTANT: Keep "english_name" in standard English (for image catalog matching) and "category" as one of the exact English enum keys, but write "description", "portion", "menu_notes", "reason", "story", "people_say", and "ingredients" in ${user_language}.`
-      : "";
+    const scanLangNote = buildScanLangNote(user_language);
     if (!path || !String(path).startsWith(`${user.id}/`)) return json({ error: "Bad image path" }, 400);
 
     const [{ data: file, error: fileErr }, { data: profile }, { data: orders }] = await Promise.all([
@@ -193,7 +235,10 @@ Deno.serve(async (req) => {
       result = samplePicks(profile, (orders ?? []).map((o: { dish_name?: string; english_name?: string }) => `${o.dish_name ?? ""} ${o.english_name ?? ""}`));
     }
     result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) =>
-      enrichDishSafety({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] })
+      normalizeDishLocalization(
+        enrichDishSafety({ ...d, allergens: Array.isArray(d.allergens) ? d.allergens : [] }),
+        user_language,
+      )
     );
     // Deterministic server-side safety guard on initial scans too!
     result.top_picks = filterSafePicks(

@@ -92,7 +92,7 @@ struct ShowServerView: View {
                     .mmGlassCircle(interactive: true)
                     .padding()
             }
-            .accessibilityLabel("Close")
+            .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
         }
     }
 
@@ -127,7 +127,7 @@ struct ShowServerView: View {
                     .multilineTextAlignment(.center)
             }
 
-            Text(dish.price.isEmpty ? dish.englishName : "\(dish.englishName) · \(dish.price)")
+            Text(dish.price.isEmpty ? dish.displayName : "\(dish.displayName) · \(dish.price)")
                 .font(.title3)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -181,7 +181,7 @@ struct ShowServerView: View {
                                             .background(Theme.greenSoft, in: Capsule())
                                     }
 
-                                    Text(item.dish.price.isEmpty ? item.dish.englishName : "\(item.dish.englishName) · \(item.dish.price)")
+                                    Text(item.dish.price.isEmpty ? item.dish.displayName : "\(item.dish.displayName) · \(item.dish.price)")
                                         .font(.subheadline)
                                         .foregroundStyle(Theme.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -290,7 +290,11 @@ struct ShowServerView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             }
-            Text("I'm allergic to \(allergies.joined(separator: ", ").lowercased()). Can you leave it out?")
+            Text(L10n.t(
+                "I'm allergic to \(allergies.joined(separator: ", ").lowercased()). Can you leave it out?",
+                ru: "У меня аллергия на \(allergies.joined(separator: ", ").lowercased()). Можно убрать из блюда?",
+                ko: "\(allergies.joined(separator: ", ").lowercased()) 알레르기가 있어요. 빼 주실 수 있나요?"
+            ))
                 .font(.footnote)
                 .foregroundStyle(.red.opacity(0.85))
                 .multilineTextAlignment(.center)

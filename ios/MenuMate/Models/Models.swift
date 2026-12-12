@@ -137,7 +137,10 @@ enum MenuCategory: String, CaseIterable, Codable, Equatable, Hashable, Identifia
 
 struct Dish: Codable, Equatable, Hashable {
     let originalName: String
+    /// Canonical English name used for image catalog lookups and backend compatibility.
     let englishName: String
+    /// Optional localized display name in the user's UI language (when provided by backend).
+    let localizedName: String?
     let description: String
     let spice: Int
     let price: String
@@ -147,9 +150,19 @@ struct Dish: Codable, Equatable, Hashable {
     let category: String?
     let portion: String?
 
+    /// User-facing dish name: prefers `localizedName` when present, falling back to `englishName`
+    /// for older scans and English UI while keeping `englishName` separate for image lookup.
+    var displayName: String {
+        if let loc = localizedName?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            return loc
+        }
+        return englishName.isEmpty ? originalName : englishName
+    }
+
     enum CodingKeys: String, CodingKey {
         case originalName = "original_name"
         case englishName = "english_name"
+        case localizedName = "localized_name"
         case description
         case spice
         case price
@@ -160,9 +173,15 @@ struct Dish: Codable, Equatable, Hashable {
         case portion
     }
 
+    private enum AlternateKeys: String, CodingKey {
+        case displayName = "display_name"
+        case translatedName = "translated_name"
+    }
+
     init(
         originalName: String,
         englishName: String,
+        localizedName: String? = nil,
         description: String,
         spice: Int = 0,
         price: String = "",
@@ -174,6 +193,7 @@ struct Dish: Codable, Equatable, Hashable {
     ) {
         self.originalName = originalName
         self.englishName = englishName
+        self.localizedName = localizedName
         self.description = description
         self.spice = spice
         self.price = price
@@ -186,8 +206,12 @@ struct Dish: Codable, Equatable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let alt = try decoder.container(keyedBy: AlternateKeys.self)
         originalName = (try? c.decode(String.self, forKey: .originalName)) ?? ""
         englishName = (try? c.decode(String.self, forKey: .englishName)) ?? ""
+        localizedName = (try? c.decode(String.self, forKey: .localizedName))
+            ?? (try? alt.decode(String.self, forKey: .displayName))
+            ?? (try? alt.decode(String.self, forKey: .translatedName))
         description = (try? c.decode(String.self, forKey: .description)) ?? ""
         spice = (try? c.decode(Int.self, forKey: .spice)) ?? 0
         price = (try? c.decode(String.self, forKey: .price)) ?? ""
@@ -650,13 +674,14 @@ enum MascotCharacter: String, CaseIterable, Codable, Equatable, Identifiable {
         }
     }
 
+    @MainActor
     var species: String {
         switch self {
-        case .bao: return "Panda"
-        case .remy: return "Mouse Chef"
-        case .bramble: return "Hedgehog"
-        case .yuzu: return "Red Panda"
-        case .mochi: return "Hamster"
+        case .bao: return L10n.t("Panda", ru: "Панда", ko: "판다")
+        case .remy: return L10n.t("Mouse Chef", ru: "Мышонок-повар", ko: "생쥐 셰프")
+        case .bramble: return L10n.t("Hedgehog", ru: "Ёжик", ko: "고슴도치")
+        case .yuzu: return L10n.t("Red Panda", ru: "Красная панда", ko: "레서판다")
+        case .mochi: return L10n.t("Hamster", ru: "Хомячок", ko: "햄스터")
         }
     }
 
@@ -670,13 +695,39 @@ enum MascotCharacter: String, CaseIterable, Codable, Equatable, Identifiable {
         }
     }
 
+    @MainActor
     var tagline: String {
         switch self {
-        case .bao: return "Chill chopstick pro who always finds the tastiest local gems."
-        case .remy: return "Tiny gourmet chef with a sharp nose for bold flavors."
-        case .bramble: return "Cozy foodie who keeps your allergies 100% safe."
-        case .yuzu: return "Ramen & comfort-food fanatic with endless energy."
-        case .mochi: return "Sweet snack hunter always ready for the next delicious bite."
+        case .bao:
+            return L10n.t(
+                "Chill chopstick pro who always finds the tastiest local gems.",
+                ru: "Спокойный знаток палочек, который всегда находит лучшие местные блюда.",
+                ko: "현지 맛집을 쏙쏙 찾아주는 여유로운 젓가락 고수."
+            )
+        case .remy:
+            return L10n.t(
+                "Tiny gourmet chef with a sharp nose for bold flavors.",
+                ru: "Маленький гурман-шеф с тонким чутьём на яркие вкусы.",
+                ko: "풍부한 맛을 기가 막히게 찾아내는 꼬마 미식가 셰프."
+            )
+        case .bramble:
+            return L10n.t(
+                "Cozy foodie who keeps your allergies 100% safe.",
+                ru: "Уютный гурман, который строго бережёт от аллергенов.",
+                ko: "알레르기를 100% 꼼꼼히 지켜주는 다정한 미식가."
+            )
+        case .yuzu:
+            return L10n.t(
+                "Ramen & comfort-food fanatic with endless energy.",
+                ru: "Неугомонный фанат рамена и сытной домашней еды.",
+                ko: "라멘과 소울푸드를 사랑하는 에너지 넘치는 친구."
+            )
+        case .mochi:
+            return L10n.t(
+                "Sweet snack hunter always ready for the next delicious bite.",
+                ru: "Любитель вкусняшек, всегда готовый помочь с выбором блюда.",
+                ko: "맛있는 한 입을 언제나 찾아다니는 귀여운 미식가."
+            )
         }
     }
 
@@ -915,33 +966,65 @@ enum TasteOptions {
         "Sesame": "참깨"
     ]
 
+    @MainActor
     static func firstOnboardingQuestion(for mascot: MascotCharacter) -> (text: String, quick: [String]) {
         (
-            "Hi, I'm **\(mascot.displayName)** \(mascot.emoji). What foods do you love — or hate?",
-            ["Noodles & grilled meat", "Seafood, no offal", "Anything goes"]
+            L10n.t(
+                "Hi, I'm **\(mascot.displayName)** \(mascot.emoji). What foods do you love — or hate?",
+                ru: "Привет, я **\(mascot.displayName)** \(mascot.emoji). Какие блюда любишь — а какие не ешь?",
+                ko: "안녕, 나는 **\(mascot.displayName)** \(mascot.emoji)야. 좋아하는 음식이나 못 먹는 음식이 있어?"
+            ),
+            [
+                L10n.t("Noodles & grilled meat", ru: "Лапша и мясо на гриле", ko: "면과 구이 요리"),
+                L10n.t("Seafood, no offal", ru: "Морепродукты, без субпродуктов", ko: "해산물 좋아, 내장 빼고"),
+                L10n.t("Anything goes", ru: "Ем всё", ko: "다 잘 먹어")
+            ]
         )
     }
 
-    static let onboardingQuestions: [(text: String, quick: [String])] = [
-        (
-            "Hi, I'm **Bao** 🐼. What foods do you love — or hate?",
-            ["Noodles & grilled meat", "Seafood, no offal", "Anything goes"]
-        ),
-        (
-            "Any **allergies or diet rules**?",
-            ["No allergies", "Shellfish allergy", "Vegetarian"]
-        ),
-        (
-            "How do you handle **spice**? 🌶️",
-            ["No spice", "Mild", "Medium", "Bring the heat 🔥"]
-        )
-    ]
+    @MainActor
+    static func onboardingQuestion(at step: Int, for mascot: MascotCharacter) -> (text: String, quick: [String]) {
+        switch step {
+        case 0:
+            return firstOnboardingQuestion(for: mascot)
+        case 1:
+            return (
+                L10n.t(
+                    "Any **allergies or diet rules**?",
+                    ru: "Есть **аллергии или ограничения в еде**?",
+                    ko: "**알레르기나 식단 제한**이 있어?"
+                ),
+                [
+                    L10n.t("No allergies", ru: "Без аллергий", ko: "알레르기 없음"),
+                    L10n.t("Shellfish allergy", ru: "Аллергия на морепродукты", ko: "갑각류 알레르기"),
+                    L10n.t("Vegetarian", ru: "Вегетарианец", ko: "채식주의")
+                ]
+            )
+        default:
+            return (
+                L10n.t(
+                    "How do you handle **spice**? 🌶️",
+                    ru: "Как относишься к **острому**? 🌶️",
+                    ko: "**매운 음식**은 어느 정도 먹어? 🌶️"
+                ),
+                [
+                    L10n.t("No spice", ru: "Совсем не острое", ko: "안 매운맛"),
+                    L10n.t("Mild", ru: "Лёгкая острота", ko: "순한맛"),
+                    L10n.t("Medium", ru: "Средне острое", ko: "보통 매운맛"),
+                    L10n.t("Bring the heat 🔥", ru: "Люблю поострее 🔥", ko: "아주 매운맛 🔥")
+                ]
+            )
+        }
+    }
 
-    static let scanStatuses = [
-        "Reading the menu…",
-        "Translating every dish…",
-        "Checking your allergies…",
-        "Matching your taste…",
-        "Finding dish photos…"
-    ]
+    @MainActor
+    static var scanStatuses: [String] {
+        [
+            L10n.t("Reading the menu…", ru: "Читаю меню…", ko: "메뉴판 읽는 중…"),
+            L10n.t("Translating every dish…", ru: "Перевожу каждое блюдо…", ko: "모든 요리 번역 중…"),
+            L10n.t("Checking your allergies…", ru: "Проверяю аллергены…", ko: "알레르기 확인 중…"),
+            L10n.t("Matching your taste…", ru: "Подбираю под твой вкус…", ko: "취향에 맞게 고르는 중…"),
+            L10n.t("Finding dish photos…", ru: "Подбираю фото блюд…", ko: "요리 사진 찾는 중…")
+        ]
+    }
 }
