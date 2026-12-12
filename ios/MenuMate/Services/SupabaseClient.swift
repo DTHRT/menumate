@@ -327,6 +327,11 @@ actor SupabaseClient {
         if let err = decoded.error, !err.isEmpty {
             throw SupabaseError.serverError(err)
         }
+        if decoded.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw SupabaseError.decodingError(
+                await MainActor.run { L10n.t("The chat returned no answer. Please try again.", ru: "Чат не вернул ответ. Попробуйте снова.", ko: "채팅에서 응답이 없습니다. 다시 시도하세요.") }
+            )
+        }
         return decoded
     }
 

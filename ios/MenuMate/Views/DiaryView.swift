@@ -183,8 +183,8 @@ struct DiaryView: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         let lang = result.restaurantLanguage.map { " · \($0)" } ?? ""
                                         Text(L10n.t(
-                                            "\(scan.formattedDate) · \(result.dishes.count) dishes\(lang)",
-                                            ru: "\(scan.formattedDate) · \(result.dishes.count) блюд\(lang)",
+                                            "\(scan.formattedDate) · \(result.dishes.count == 1 ? "1 dish" : "\(result.dishes.count) dishes")\(lang)",
+                                            ru: "\(scan.formattedDate) · \(result.dishes.count) \(Self.russianDishWord(result.dishes.count))\(lang)",
                                             ko: "\(scan.formattedDate) · \(result.dishes.count)개 메뉴\(lang)"
                                         ))
                                             .font(.caption.weight(.medium))
@@ -223,6 +223,17 @@ struct DiaryView: View {
         }
     }
 
+    private static func russianDishWord(_ count: Int) -> String {
+        let mod100 = count % 100
+        let mod10 = count % 10
+        if mod100 >= 11 && mod100 <= 14 { return "блюд" }
+        switch mod10 {
+        case 1: return "блюдо"
+        case 2, 3, 4: return "блюда"
+        default: return "блюд"
+        }
+    }
+
     private func sectionHeader(title: String, icon: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
@@ -258,7 +269,7 @@ struct ScanDetailView: View {
                         let lang = scan.result.restaurantLanguage.map { " · \($0)" } ?? ""
                         let curr = scan.result.currency.map { " · \($0)" } ?? ""
                         Text(L10n.t(
-                            "\(scan.result.dishes.count) dishes read\(lang)\(curr)",
+                            "\(scan.result.dishes.count == 1 ? "1 dish read" : "\(scan.result.dishes.count) dishes read")\(lang)\(curr)",
                             ru: "Распознано позиций: \(scan.result.dishes.count)\(lang)\(curr)",
                             ko: "인식된 메뉴 \(scan.result.dishes.count)개\(lang)\(curr)"
                         ))
@@ -286,8 +297,8 @@ struct ScanDetailView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L10n.t(
-                        "FULL MENU (\(scan.result.dishes.count) DISHES)",
-                        ru: "ВСЁ МЕНЮ (\(scan.result.dishes.count) ПОЗИЦИЙ)",
+                        "FULL MENU (\(scan.result.dishes.count == 1 ? "1 DISH" : "\(scan.result.dishes.count) DISHES"))",
+                        ru: "ВСЁ МЕНЮ (\(scan.result.dishes.count))",
                         ko: "전체 메뉴 (\(scan.result.dishes.count)개)"
                     ))
                         .font(.caption.weight(.bold))

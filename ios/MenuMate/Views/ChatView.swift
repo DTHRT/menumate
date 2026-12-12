@@ -9,10 +9,12 @@ struct ChatView: View {
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var viewingPhoto: ViewedPhoto?
+    @State private var showChatHistory = false
     @State private var expandedMenus: Set<String> = []
     @State private var selectedMenuCategory: [String: MenuCategory] = [:]
     @State private var selectedOrderQuantities: [String: [Int: Int]] = [:]
     @State private var isAutoScrollEnabled = true
+    @State private var didSetInitialScroll = false
     @State private var userIsDragging = false
     @State private var isNearBottom = true
     @State private var scrollOffsetY: CGFloat = 0
@@ -83,6 +85,15 @@ struct ChatView: View {
                                         .id("busy-indicator")
                                 }
 
+                                if let error = appState.errorBanner {
+                                    Label(error, systemImage: "exclamationmark.triangle")
+                                        .font(.subheadline)
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .padding(12)
+                                        .mmGlassCard(cornerRadius: 14, tint: .orange.opacity(0.12))
+                                        .padding(.horizontal, 16)
+                                }
+
                                 Color.clear
                                     .frame(height: 12)
                                     .id("bottom-anchor")
@@ -104,6 +115,16 @@ struct ChatView: View {
                             isAutoScrollEnabled: $isAutoScrollEnabled,
                             scrollOffsetY: $scrollOffsetY
                         )
+                        .onAppear {
+                            guard !didSetInitialScroll else { return }
+                            didSetInitialScroll = true
+                            scheduleScrollToBottom(proxy, animated: false, delayMs: 0)
+                        }
+                        .onChange(of: appState.errorBanner) { _, error in
+                            if error != nil {
+                                scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
+                            }
+                        }
                         .onChange(of: appState.messages.count) { _, _ in
                             scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
                         }
@@ -199,6 +220,20 @@ struct ChatView: View {
 
                         if appState.onboardingStep == 3 {
                             HStack {
+                                if !appState.chatHistory.isEmpty {
+                                    Button {
+                                        isInputFocused = false
+                                        showChatHistory = true
+                                    } label: {
+                                        Image(systemName: "clock.arrow.circlepath")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(Theme.greenDark)
+                                            .frame(width: 38, height: 38)
+                                            .mmGlassCircle(interactive: true)
+                                    }
+                                    .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                                    .accessibilityLabel(L10n.t("Chat history", ru: "История чатов", ko: "채팅 기록"))
+                                }
                                 Spacer()
                                 Button {
                                     Haptics.light()
@@ -238,13 +273,11 @@ struct ChatView: View {
                             .padding(.top, 8)
                             .padding(.bottom, 12)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
-                    } else {
-                        composerBar
-                            .padding(.horizontal, 14)
-                            .padding(.top, activeMultiOrderContext == nil ? 8 : 0)
-                            .padding(.bottom, 10)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                    composerBar
+                        .padding(.horizontal, 14)
+                        .padding(.top, activeMultiOrderContext == nil && !shouldShowStartPhotoCTA ? 8 : 0)
+                        .padding(.bottom, 10)
                 }
                 .animation(.spring(response: 0.32, dampingFraction: 0.84), value: activeMultiOrderContext?.totalCount ?? 0)
                 .animation(.spring(response: 0.34, dampingFraction: 0.86), value: shouldShowStartPhotoCTA)
@@ -261,6 +294,35 @@ struct ChatView: View {
                 Button(L10n.t("OK", ru: "OK", ko: "확인"), role: .cancel) {}
             } message: { error in
                 Text(error)
+            }
+            .onDisappear {
+                scrollTask?.cancel()
+                companionMoveTask?.cancel()
+                companionScanTask?.cancel()
+                companionSettleTask?.cancel()
+            }
+            .sheet(isPresented: $showChatHistory) {
+                NavigationStack {
+                    List {
+                        ForEach(appState.chatHistory, id: \.id) { chat in
+                            Button {
+                                showChatHistory = false
+                                appState.openChat(chat.id)
+                            } label: {
+                                Text(chat.title)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                    .navigationTitle(L10n.t("Chat history", ru: "История чатов", ko: "채팅 기록"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(L10n.t("Done", ru: "Готово", ko: "완료")) { showChatHistory = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, newItem in
@@ -791,7 +853,7 @@ struct ChatView: View {
                                 Button {
                                     Haptics.light()
                                     isAutoScrollEnabled = true
-                                    Task { await appState.sendMessage(label) }
+                                    Task { await appState.sendQuickReply(label) }
                                 } label: {
                                     Text(label)
                                         .font(.subheadline.weight(.semibold))
@@ -1283,8 +1345,9 @@ struct ChatView: View {
     private var shouldShowStartPhotoCTA: Bool {
         appState.onboardingStep == 3
             && appState.busyLabel == nil
-            && !appState.messages.contains(where: { $0.scan != nil || $0.imageJPEG != nil })
-            && appState.messages.last?.role == .assistant
+            && !isInputFocused
+            && appState.messages.count == 1
+            && appState.messages.first?.role == .assistant
     }
 
     private var startPhotoCTABar: some View {
@@ -1414,7 +1477,9 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && appState.busyLabel == nil
+        appState.onboardingStep >= 0
+            && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && appState.busyLabel == nil
     }
 }
 
@@ -1724,10 +1789,10 @@ private struct MenuPhotoViewer: View {
             .ignoresSafeArea()
             .offset(y: dragOffsetY)
             .simultaneousGesture(
-                DragGesture(minimumDistance: 24)
+                DragGesture(minimumDistance: 24, coordinateSpace: .global)
                     .onChanged { value in
                         guard zoomScale <= 1.02,
-                              abs(value.translation.height) > abs(value.translation.width) else { return }
+                              value.translation.height > abs(value.translation.width) else { return }
                         dragOffsetY = value.translation.height
                     }
                     .onEnded { value in
@@ -1735,7 +1800,9 @@ private struct MenuPhotoViewer: View {
                             dragOffsetY = 0
                             return
                         }
-                        if abs(value.translation.height) > 120 || abs(value.predictedEndTranslation.height) > 260 {
+                        let dy = value.translation.height
+                        if dy > abs(value.translation.width),
+                           dy > 120 || value.predictedEndTranslation.height > 260 {
                             Haptics.light()
                             onDismiss()
                         } else {

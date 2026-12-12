@@ -19,6 +19,9 @@ final class AppState {
     var onboardingStep: Int = -1 // 0..2 = onboarding questions, 3 = ready
     var busyLabel: String?
     var errorBanner: String?
+    private(set) var activeChatID = UUID()
+    private var chatGeneration = UUID()
+    private var savedChats: [StoredChat] = []
 
     // ChatGPT-style character-by-character streaming state
     var streamingMessageId: String?
@@ -122,37 +125,93 @@ final class AppState {
 
     // MARK: - Persistence
 
-    private struct StoredChat: Codable {
+    private struct LegacyChat: Codable {
         let messages: [ChatMessage]
         let context: ChatContext
     }
 
-    private func chatStoreKey(for userId: String) -> String {
-        "menumate-chat-v1-\(userId)"
-    }
+    private struct StoredChat: Codable, Identifiable {
+        let id: UUID
+        let messages: [ChatMessage]
+        let context: ChatContext
 
-    private func persistChat() {
-        guard onboardingStep == 3, let userId = session?.user.id else { return }
-        let trimmed = messages.suffix(40).map { msg -> ChatMessage in
-            var copy = msg
-            if let data = copy.imageJPEG, data.count > 250_000 {
-                copy.imageJPEG = nil
+        @MainActor var title: String {
+            if let text = messages.first(where: { $0.role == .user && $0.text != nil })?.text {
+                return text
             }
-            return copy
-        }
-        if let data = try? JSONEncoder().encode(StoredChat(messages: trimmed, context: chatContext)) {
-            UserDefaults.standard.set(data, forKey: chatStoreKey(for: userId))
+            if messages.contains(where: { $0.imageJPEG != nil || $0.scan != nil }) {
+                return L10n.t("Menu photo", ru: "Фото меню", ko: "메뉴 사진")
+            }
+            return L10n.t("New chat", ru: "Новый чат", ko: "새 채팅")
         }
     }
 
-    private func loadPersistedChat(for userId: String) -> StoredChat? {
-        guard let data = UserDefaults.standard.data(forKey: chatStoreKey(for: userId)) else { return nil }
-        return try? JSONDecoder().decode(StoredChat.self, from: data)
+    private struct ChatArchive: Codable {
+        let activeID: UUID
+        let chats: [StoredChat]
     }
 
-    private func clearPersistedChat(for userId: String?) {
-        guard let userId else { return }
-        UserDefaults.standard.removeObject(forKey: chatStoreKey(for: userId))
+    var chatHistory: [(id: UUID, title: String)] {
+        savedChats.filter { $0.id != activeChatID }.map { ($0.id, $0.title) }
+    }
+
+    private func archiveURL(for userId: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "menumate-chats-\(userId).json")
+    }
+
+    private func persistChat(generation: UUID? = nil) {
+        guard onboardingStep == 3, let userId = session?.user.id,
+              generation == nil || generation == chatGeneration else { return }
+        if messages.contains(where: { $0.role == .user }) {
+            savedChats.removeAll { $0.id == activeChatID }
+            savedChats.insert(StoredChat(id: activeChatID, messages: messages, context: chatContext), at: 0)
+        }
+        do {
+            let url = archiveURL(for: userId)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(ChatArchive(activeID: activeChatID, chats: savedChats))
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            UserDefaults.standard.removeObject(forKey: "menumate-chat-v1-\(userId)")
+        } catch {
+            errorBanner = L10n.t("Could not save chat history.", ru: "Не удалось сохранить историю чатов.", ko: "채팅 기록을 저장할 수 없습니다.")
+        }
+    }
+
+    private func loadPersistedChats(for userId: String) {
+        let url = archiveURL(for: userId)
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                let archive = try JSONDecoder().decode(ChatArchive.self, from: Data(contentsOf: url))
+                savedChats = archive.chats
+                activateChat(archive.chats.first { $0.id == archive.activeID }, id: archive.activeID)
+            } catch {
+                errorBanner = L10n.t("Could not load chat history.", ru: "Не удалось загрузить историю чатов.", ko: "채팅 기록을 불러올 수 없습니다.")
+            }
+        } else if let data = UserDefaults.standard.data(forKey: "menumate-chat-v1-\(userId)"),
+                  let legacy = try? JSONDecoder().decode(LegacyChat.self, from: data) {
+            activateChat(StoredChat(id: UUID(), messages: legacy.messages, context: legacy.context))
+            persistChat()
+        }
+    }
+
+    private func resetChatActivity() {
+        chatGeneration = UUID()
+        streamTask?.cancel()
+        streamTask = nil
+        streamingMessageId = nil
+        streamingText = ""
+        busyLabel = nil
+        errorBanner = nil
+    }
+
+    private func activateChat(_ chat: StoredChat?, id: UUID = UUID()) {
+        resetChatActivity()
+        dishSheet = nil
+        showServer = nil
+        showMenuPhotoSheet = false
+        activeChatID = chat?.id ?? id
+        messages = chat?.messages ?? [welcomeBackMessage()]
+        chatContext = chat?.context ?? ChatContext()
     }
 
     // MARK: - Bootstrap
@@ -164,33 +223,31 @@ final class AppState {
     }
 
     func reloadSessionAndState() async {
+        resetChatActivity()
+        let generation = chatGeneration
         do {
             let sess = try await client.ensureSession()
-            self.session = sess
+            guard generation == chatGeneration else { return }
             let loadedProfile = try await client.getProfile(userId: sess.user.id)
+            guard generation == chatGeneration else { return }
+            self.session = sess
             self.profile = loadedProfile
+            savedChats = []
 
             if loadedProfile == nil {
-                clearPersistedChat(for: sess.user.id)
                 self.onboardingStep = 0
                 let q = TasteOptions.firstOnboardingQuestion(for: selectedMascot)
                 self.messages = [ChatMessage(role: .assistant, text: q.text, quickReplies: q.quick, mood: .happy)]
                 self.chatContext = ChatContext()
             } else {
                 self.onboardingStep = 3
-                if let saved = loadPersistedChat(for: sess.user.id), !saved.messages.isEmpty {
-                    self.messages = saved.messages
-                    self.chatContext = saved.context
-                } else {
-                    self.messages = [welcomeBackMessage()]
-                    self.chatContext = ChatContext()
-                }
+                activateChat(nil)
+                loadPersistedChats(for: sess.user.id)
             }
             await loadDiary()
         } catch {
-            self.messages = [
-                ChatMessage(role: .assistant, text: "⚠️ \(error.localizedDescription)", mood: .warn)
-            ]
+            guard generation == chatGeneration else { return }
+            errorBanner = error.localizedDescription
         }
     }
 
@@ -231,9 +288,9 @@ final class AppState {
         if noMatches {
             if trimmed.isEmpty || trimmed.lowercased().hasPrefix("no ") {
                 return L10n.t(
-                    "No other matching dishes left on this menu — check the full menu below.",
-                    ru: "Других подходящих блюд в этом меню не осталось — посмотри полное меню ниже.",
-                    ko: "이 메뉴에 다른 추천 요리가 더 없어요 — 아래 전체 메뉴를 확인해 주세요."
+                    "No other recommendations from this menu — check the full menu below.",
+                    ru: "Других рекомендаций по этому меню нет — посмотри полное меню ниже.",
+                    ko: "이 메뉴에서 추가 추천이 없어요 — 아래 전체 메뉴를 확인해 주세요."
                 )
             }
             return trimmed
@@ -312,35 +369,27 @@ final class AppState {
     }
 
     func startNewChat() {
-        streamTask?.cancel()
-        streamingMessageId = nil
-        streamingText = ""
-        clearPersistedChat(for: session?.user.id)
-        chatContext = ChatContext()
-        if profile == nil {
-            onboardingStep = 0
-            let q = TasteOptions.firstOnboardingQuestion(for: selectedMascot)
-            messages = [ChatMessage(role: .assistant, text: q.text, quickReplies: q.quick, mood: .happy)]
-        } else {
-            onboardingStep = 3
-            messages = [welcomeBackMessage()]
-            persistChat()
-        }
+        guard onboardingStep == 3 else { return }
+        persistChat()
+        activateChat(nil)
+        persistChat()
+    }
+
+    func openChat(_ id: UUID) {
+        guard onboardingStep == 3, id != activeChatID,
+              let chat = savedChats.first(where: { $0.id == id }) else { return }
+        persistChat()
+        activateChat(chat)
+        persistChat()
     }
 
     // MARK: - Chat Flow
 
     func sendMessage(_ rawText: String) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, busyLabel == nil else { return }
-
-        if onboardingStep == 3,
-           (text.localizedCaseInsensitiveContains("sample korean menu")
-            || text.localizedCaseInsensitiveContains("пример корейского меню")
-            || text.contains("샘플 한국 메뉴")) {
-            await scanSampleMenu()
-            return
-        }
+        guard !text.isEmpty, onboardingStep >= 0, busyLabel == nil else { return }
+        let generation = chatGeneration
+        errorBanner = nil
 
         let onboardingQuestionIndex = onboardingStep == 2 ? messages.indices.last : nil
         let onboardingQuickReplies = onboardingQuestionIndex.flatMap { messages[$0].quickReplies }
@@ -350,7 +399,6 @@ final class AppState {
         if onboardingStep >= 0 && onboardingStep < 2 {
             onboardingStep += 1
             let nextQ = TasteOptions.onboardingQuestion(at: onboardingStep, for: selectedMascot)
-            try? await Task.sleep(for: .milliseconds(160))
             await appendAssistantMessage(
                 ChatMessage(role: .assistant, text: nextQ.text, quickReplies: nextQ.quick, mood: .happy)
             )
@@ -360,6 +408,7 @@ final class AppState {
         busyLabel = onboardingStep == 2
             ? L10n.t("Saving your taste…", ru: "Сохраняю предпочтения…", ko: "취향 저장 중…")
             : L10n.t("Thinking…", ru: "Думаю…", ko: "생각 중…")
+        persistChat()
 
         do {
             let history = messages.compactMap { msg -> (ChatRole, String)? in
@@ -369,12 +418,16 @@ final class AppState {
 
             if onboardingStep == 2 {
                 let res = try await client.invokeChat(task: "onboard", messages: history, context: chatContext)
-                guard res.profileSaved,
-                      let uid = session?.user.id,
-                      let savedProfile = try await client.getProfile(userId: uid) else {
-                    throw SupabaseError.serverError("Unconfirmed profile save")
+                guard generation == chatGeneration else { return }
+                guard res.profileSaved, let uid = session?.user.id else {
+                    throw SupabaseError.serverError(L10n.t("Your preferences weren’t saved. Please try again.", ru: "Не удалось сохранить предпочтения. Попробуйте снова.", ko: "취향을 저장하지 못했습니다. 다시 시도하세요."))
                 }
-                self.profile = savedProfile
+                let updatedProfile = try await client.getProfile(userId: uid)
+                guard generation == chatGeneration else { return }
+                guard let updatedProfile else {
+                    throw SupabaseError.serverError(L10n.t("Could not verify saved preferences. Please try again.", ru: "Не удалось проверить сохранённые предпочтения. Попробуйте снова.", ko: "저장된 취향을 확인하지 못했습니다. 다시 시도하세요."))
+                }
+                self.profile = updatedProfile
                 onboardingStep = 3
                 busyLabel = nil
                 Haptics.success()
@@ -390,11 +443,14 @@ final class AppState {
                         mood: .celebrate
                     )
                 )
-                persistChat()
+                persistChat(generation: generation)
             } else {
                 let res = try await client.invokeChat(task: "chat", messages: history, context: chatContext)
+                guard generation == chatGeneration else { return }
                 if res.profileSaved, let uid = session?.user.id {
-                    self.profile = try? await client.getProfile(userId: uid)
+                    let updatedProfile = try? await client.getProfile(userId: uid)
+                    guard generation == chatGeneration else { return }
+                    if let updatedProfile { self.profile = updatedProfile }
                 }
 
                 if let repick = res.repick, !repick.isEmpty, let scanId = chatContext.scanId {
@@ -406,6 +462,7 @@ final class AppState {
                         message: text,
                         exclude: chatContext.shown ?? []
                     )
+                    guard generation == chatGeneration else { return }
                     guard let newScanId = rec.scanId, let rawRepickResult = rec.result else {
                         throw SupabaseError.serverError(
                             L10n.t("Could not pick new dishes.", ru: "Не удалось подобрать другие блюда.", ko: "다른 요리를 고르지 못했습니다.")
@@ -459,25 +516,33 @@ final class AppState {
                             mood: noMatches ? .warn : .happy
                         )
                     )
+                    guard generation == chatGeneration else { return }
                     persistChat()
                     await loadDiary()
                 } else {
                     busyLabel = nil
-                    let prefix = res.profileSaved
+                    let sanitized = sanitizeOfflineChatReply(
+                        reply: res.reply,
+                        quickReplies: res.quickReplies,
+                        profileSaved: res.profileSaved,
+                        hasScannedMenu: chatContext.scanId != nil
+                    )
+                    let prefix = (res.profileSaved && !sanitized.isOfflineFallback)
                         ? L10n.t("✅ Updated. ", ru: "✅ Обновлено. ", ko: "✅ 업데이트됨. ")
                         : ""
                     await appendAssistantMessage(
                         ChatMessage(
                             role: .assistant,
-                            text: prefix + res.reply,
-                            quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
-                            mood: .happy
+                            text: prefix + sanitized.text,
+                            quickReplies: sanitized.quickReplies.isEmpty ? nil : sanitized.quickReplies,
+                            mood: sanitized.isOfflineFallback ? .warn : .happy
                         )
                     )
-                    persistChat()
+                    persistChat(generation: generation)
                 }
             }
         } catch {
+            guard generation == chatGeneration else { return }
             busyLabel = nil
             if let questionIndex = onboardingQuestionIndex, onboardingStep == 2,
                messages.indices.contains(questionIndex), messages.count == questionIndex + 2 {
@@ -490,36 +555,32 @@ final class AppState {
                 )
                 return
             }
-            await appendAssistantMessage(
-                ChatMessage(
-                    role: .assistant,
-                    text: "⚠️ \(localizedServiceError(error))",
-                    mood: .warn
-                )
-            )
+            errorBanner = localizedServiceError(error)
         }
     }
 
     // MARK: - Menu Scanning
 
+    func sendQuickReply(_ reply: String) async {
+        if onboardingStep == 3, reply == sampleMenuQuickReply() {
+            await scanSampleMenu()
+        } else {
+            await sendMessage(reply)
+        }
+    }
+
     func scanSampleMenu() async {
         guard let data = ImageUtils.sampleMenuJPEG() else {
-            messages.append(ChatMessage(
-                role: .assistant,
-                text: L10n.t(
-                    "⚠️ Sample menu image not found in app bundle.",
-                    ru: "⚠️ Пример меню не найден в приложении.",
-                    ko: "⚠️ 앱에서 샘플 메뉴 이미지를 찾을 수 없습니다."
-                ),
-                mood: .warn
-            ))
+            errorBanner = L10n.t("Sample menu image not found in app bundle.", ru: "Пример меню не найден в приложении.", ko: "앱에서 샘플 메뉴 이미지를 찾을 수 없습니다.")
             return
         }
         await scanMenu(jpegData: data, isSample: true)
     }
 
     func scanMenu(image: UIImage) async {
-        guard busyLabel == nil else { return }
+        guard onboardingStep == 3, busyLabel == nil else { return }
+        let generation = chatGeneration
+        errorBanner = nil
         busyLabel = L10n.t(
             "Checking photo orientation…",
             ru: "Проверяю поворот фото…",
@@ -528,18 +589,11 @@ final class AppState {
         let prepared = await Task.detached(priority: .userInitiated) {
             ImageUtils.prepareMenuPhoto(from: image)
         }.value
+        guard generation == chatGeneration else { return }
         busyLabel = nil
 
         guard let prepared else {
-            messages.append(ChatMessage(
-                role: .assistant,
-                text: L10n.t(
-                    "⚠️ Could not process that photo.",
-                    ru: "⚠️ Не удалось обработать это фото.",
-                    ko: "⚠️ 사진을 처리할 수 없습니다."
-                ),
-                mood: .warn
-            ))
+            errorBanner = L10n.t("Could not process that photo.", ru: "Не удалось обработать это фото.", ko: "사진을 처리할 수 없습니다.")
             return
         }
         if !prepared.hasReadableMenuText {
@@ -553,35 +607,41 @@ final class AppState {
                     mood: .warn
                 )
             )
-            persistChat()
+            persistChat(generation: generation)
             return
         }
         await scanMenu(jpegData: prepared.jpegData, isSample: false, ocrBlocks: prepared.ocrBlocks)
     }
 
     func scanMenu(jpegData: Data, isSample: Bool, ocrBlocks: [OCRTextBlock] = []) async {
-        guard busyLabel == nil else { return }
+        guard onboardingStep == 3, busyLabel == nil else { return }
+        let generation = chatGeneration
+        errorBanner = nil
         clearQuickReplies()
         messages.append(ChatMessage(role: .user, imageJPEG: jpegData))
+        persistChat()
 
+        let statuses = TasteOptions.scanStatuses
+        busyLabel = statuses[0]
         let statusTask = Task { @MainActor in
-            var idx = 0
-            while !Task.isCancelled {
-                self.busyLabel = TasteOptions.scanStatuses[idx % TasteOptions.scanStatuses.count]
-                idx += 1
+            var idx = 1
+            while !Task.isCancelled && generation == chatGeneration {
                 try? await Task.sleep(for: .milliseconds(2200))
+                guard !Task.isCancelled, generation == chatGeneration else { return }
+                self.busyLabel = statuses[idx % statuses.count]
+                idx += 1
             }
         }
-        defer {
-            statusTask.cancel()
-            busyLabel = nil
-        }
+        defer { statusTask.cancel() }
 
         do {
             let sess = try await client.ensureSession()
-            self.session = sess
+            guard generation == chatGeneration else { return }
+            guard sess.user.id == session?.user.id else { throw SupabaseError.notSignedIn }
             let objectPath = try await client.uploadMenuImage(userId: sess.user.id, jpegData: jpegData)
+            guard generation == chatGeneration else { return }
             let rec = try await client.invokeRecommend(path: objectPath, sample: isSample, ocrLines: ocrBlocks.map(\.text))
+            guard generation == chatGeneration else { return }
 
             if rec.unreadable == true || rec.result?.unreadable == true {
                 markScanUnreliable(rec.scanId)
@@ -595,7 +655,7 @@ final class AppState {
                         mood: .warn
                     )
                 )
-                persistChat()
+                persistChat(generation: generation)
                 return
             }
 
@@ -603,6 +663,9 @@ final class AppState {
                 throw SupabaseError.serverError(
                     L10n.t("Empty menu analysis.", ru: "Пустой результат анализа меню.", ko: "메뉴 분석 결과가 비어 있습니다.")
                 )
+            }
+            guard !rawResult.dishes.isEmpty else {
+                throw SupabaseError.serverError(L10n.t("No dishes were read. Try a clearer menu photo.", ru: "Не удалось прочитать блюда. Попробуй более чёткое фото меню.", ko: "메뉴 항목을 읽지 못했어요. 더 선명한 사진으로 다시 시도해 주세요."))
             }
 
             let grounding: MenuGroundingOutcome
@@ -660,14 +723,14 @@ final class AppState {
             let pickCount = result.topPicks.count
             let scanSummary = pickCount == 0
                 ? L10n.t(
-                    "**\(result.dishes.count) dishes**\(langPart) — none strictly match your diet/allergies. Check the full menu below.",
-                    ru: "**\(result.dishes.count) позиций**\(langPart) — ни одна строго не подходит под диету/аллергии. Проверь полное меню ниже.",
-                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 식단/알레르기에 꼭 맞는 요리가 없어요. 아래 전체 메뉴를 확인해 주세요."
+                    "**Menu items: \(result.dishes.count)**\(langPart) — no recommendations. Check the full menu below.",
+                    ru: "**Позиций в меню: \(result.dishes.count)**\(langPart) — рекомендаций нет. Проверь полное меню ниже.",
+                    ko: "**메뉴 항목: \(result.dishes.count)개**\(langPart) — 추천 메뉴가 없어요. 아래 전체 메뉴를 확인해 주세요."
                 )
                 : L10n.t(
-                    "**\(result.dishes.count) dishes**\(langPart) — your **top \(pickCount)**",
-                    ru: "**\(result.dishes.count) позиций**\(langPart) — твои **топ-\(pickCount)**",
-                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 추천 **TOP \(pickCount)**"
+                    "**Menu items: \(result.dishes.count)**\(langPart) — your **top \(pickCount)**",
+                    ru: "**Позиций в меню: \(result.dishes.count)**\(langPart) — твои **топ-\(pickCount)**",
+                    ko: "**메뉴 항목: \(result.dishes.count)개**\(langPart) — 추천 **TOP \(pickCount)**"
                 )
             statusTask.cancel()
             busyLabel = nil
@@ -681,18 +744,18 @@ final class AppState {
                     mood: (risky || pickCount == 0) ? .warn : .celebrate
                 )
             )
+            guard generation == chatGeneration else { return }
 
             let flagged = result.dishes.filter { !$0.matchingAllergens(for: allergies).isEmpty }
             if !flagged.isEmpty {
                 let names = flagged.prefix(3).map(\.displayName).joined(separator: ", ") + (flagged.count > 3 ? "…" : "")
-                let plural = flagged.count > 1 ? "es" : ""
                 await appendAssistantMessage(
                     ChatMessage(
                         role: .assistant,
                         text: L10n.t(
-                            "⚠️ **\(flagged.count) dish\(plural)** may have your allergens (\(names)) — excluded.",
-                            ru: "⚠️ **\(flagged.count) позиций** могут содержать твои аллергены (\(names)) — исключены.",
-                            ko: "⚠️ **\(flagged.count)개 메뉴**에 알레르기 성분이 있을 수 있어 제외했어요 (\(names))."
+                            "⚠️ Possible allergens in: **\(names)**. Confirm ingredients with the server.",
+                            ru: "⚠️ Возможные аллергены: **\(names)**. Уточни состав у официанта.",
+                            ko: "⚠️ 알레르기 유발 성분이 있을 수 있는 메뉴: **\(names)**. 직원에게 재료를 확인해 주세요."
                         ),
                         quickReplies: [otherOptionsQuickReply(), soupQuickReply()],
                         mood: .warn
@@ -700,40 +763,32 @@ final class AppState {
                 )
             }
 
+            guard generation == chatGeneration else { return }
             persistChat()
             await loadDiary()
         } catch {
+            guard generation == chatGeneration else { return }
             statusTask.cancel()
             busyLabel = nil
-            await appendAssistantMessage(
-                ChatMessage(
-                    role: .assistant,
-                    text: "⚠️ \(localizedServiceError(error))",
-                    quickReplies: [sampleMenuQuickReply()],
-                    mood: .warn
-                )
-            )
+            errorBanner = localizedServiceError(error)
         }
     }
 
     // MARK: - Ordering a Dish
 
     func chooseDish(from selection: DishSheetSelection, resolvedDish: Dish? = nil) async {
-        guard let dish = resolvedDish ?? selection.dish else { return }
+        guard busyLabel == nil, let dish = resolvedDish ?? selection.dish else { return }
+        let generation = chatGeneration
+        errorBanner = nil
         dishSheet = nil
         selectedTab = .chat
-
-        Task {
-            try? await client.insertOrder(scanId: selection.scan.id, dish: dish)
-            await loadDiary()
-        }
 
         let extra = ChatContext(
             dish: dish,
             country: selection.scan.result.country,
             language: selection.scan.result.restaurantLanguage,
             scanId: selection.scan.id,
-            shown: chatContext.shown
+            shown: chatContext.scanId == selection.scan.id ? chatContext.shown : selection.scan.result.topPicks.map(\.index)
         )
         chatContext = extra
 
@@ -750,27 +805,40 @@ final class AppState {
         )
 
         busyLabel = L10n.t("Thinking…", ru: "Думаю…", ko: "생각 중…")
+        persistChat()
 
         do {
+            let orderSaved: Bool
+            do {
+                try await client.insertOrder(scanId: selection.scan.id, dish: dish)
+                orderSaved = true
+            } catch {
+                guard generation == chatGeneration else { return }
+                orderSaved = false
+                errorBanner = L10n.t("Could not save to the diary: \(error.localizedDescription)", ru: "Не удалось сохранить в дневник: \(error.localizedDescription)", ko: "일기에 저장하지 못했습니다: \(error.localizedDescription)")
+            }
+            guard generation == chatGeneration else { return }
             let history = messages.compactMap { msg -> (ChatRole, String)? in
                 guard let t = msg.text, !t.isEmpty else { return nil }
                 return (msg.role, t)
             }
             let res = try await client.invokeChat(task: "chat", messages: history, context: extra)
+            guard generation == chatGeneration else { return }
             busyLabel = nil
             Haptics.success()
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
-                    text: L10n.t(
+                    text: orderSaved ? L10n.t(
                         "Saved to diary 📒\n\n\(res.reply)",
                         ru: "Сохранил в дневник 📒\n\n\(res.reply)",
                         ko: "다이어리에 저장했어요 📒\n\n\(res.reply)"
-                    ),
+                    ) : res.reply,
                     quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
                     mood: .celebrate
                 )
             )
+            guard generation == chatGeneration else { return }
             await appendAssistantMessage(
                 ChatMessage(
                     role: .assistant,
@@ -781,16 +849,12 @@ final class AppState {
                 ),
                 stream: false
             )
-            persistChat()
+            persistChat(generation: generation)
+            if orderSaved { await loadDiary() }
         } catch {
+            guard generation == chatGeneration else { return }
             busyLabel = nil
-            await appendAssistantMessage(
-                ChatMessage(
-                    role: .assistant,
-                    text: "⚠️ \(localizedServiceError(error))",
-                    mood: .warn
-                )
-            )
+            errorBanner = [errorBanner, localizedServiceError(error)].compactMap { $0 }.joined(separator: "\n")
         }
     }
 
@@ -807,12 +871,14 @@ final class AppState {
     // MARK: - Diary
 
     func loadDiary() async {
+        let userID = session?.user.id
         isLoadingDiary = true
         defer { isLoadingDiary = false }
         do {
             async let s = client.fetchScans(limit: 20)
             async let o = client.fetchOrders(limit: 30)
             let (fetchedScans, fetchedOrders) = try await (s, o)
+            guard userID == session?.user.id else { return }
             let hidden = hiddenUnreliableScanIds
             self.scans = fetchedScans.compactMap { record in
                 guard !hidden.contains(record.id) else { return nil }
@@ -832,10 +898,12 @@ final class AppState {
     // MARK: - Profile
 
     func saveProfile(_ updated: Profile) async throws {
+        let generation = chatGeneration
         let sess = try await client.ensureSession()
         var row = updated
         row.id = sess.user.id
         try await client.upsertProfile(row)
+        guard generation == chatGeneration else { return }
         self.profile = row
         if onboardingStep < 3 {
             onboardingStep = 3
@@ -853,6 +921,7 @@ final class AppState {
         } else {
             sess = try await client.signUp(email: email, password: password)
         }
+        if session?.user.id != sess.user.id { resetAccountState() }
         self.session = sess
         showAuthSheet = false
         await reloadSessionAndState()
@@ -860,6 +929,7 @@ final class AppState {
 
     func signIn(email: String, password: String) async throws {
         let sess = try await client.signIn(email: email, password: password)
+        if session?.user.id != sess.user.id { resetAccountState() }
         self.session = sess
         showAuthSheet = false
         await reloadSessionAndState()
@@ -924,17 +994,75 @@ final class AppState {
         )
     }
 
+    /// Detects template `offlineReply` responses returned by the current live `chat` function when OpenAI
+    /// is unavailable, so generic fallback templates are never mistaken for confirmed menu/allergen facts.
+    private func sanitizeOfflineChatReply(
+        reply: String,
+        quickReplies: [String],
+        profileSaved: Bool,
+        hasScannedMenu: Bool
+    ) -> (text: String, quickReplies: [String], isOfflineFallback: Bool) {
+        let lower = reply.lowercased()
+        let isLightMode = lower.contains("i'm in light mode right now")
+        let isGenericTasteFallback = lower.hasPrefix("got it. your taste now:")
+        let isGenericOrderTemplate = lower.hasPrefix("easy: order right on the tablet")
+            || lower.hasPrefix("press the bell 🔔")
+            || lower.hasPrefix("no problem: raise your hand and say")
+
+        if isLightMode {
+            let honestText: String
+            if hasScannedMenu {
+                honestText = L10n.t(
+                    "AI chat is temporarily unavailable, so I can't verify dish details, prices, or allergens from this menu right now — please check the full menu above or confirm with the server.",
+                    ru: "ИИ-чат временно недоступен, поэтому я не могу подтвердить состав, цены или аллергены по этому меню и не буду гадать — проверь полное меню выше или уточни у официанта.",
+                    ko: "AI 채팅이 일시적으로 불안정해 이 메뉴의 재료·가격·알레르기를 확인할 수 없어 추측하지 않았어요. 위 전체 메뉴를 보거나 직원에게 확인해 주세요."
+                )
+            } else {
+                honestText = L10n.t(
+                    "AI chat is temporarily unavailable right now — I won't guess answers. You can still update your preferences or try again shortly.",
+                    ru: "ИИ-чат сейчас временно недоступен — гадать не буду. Можно обновить предпочтения в настройках или попробовать чуть позже.",
+                    ko: "AI 채팅이 일시적으로 불안정해 추측하지 않았어요. 설정에서 취향을 바꾸거나 잠시 후 다시 시도해 주세요."
+                )
+            }
+            return (honestText, [], true)
+        }
+
+        if isGenericTasteFallback && hasScannedMenu && !profileSaved {
+            let honestText = L10n.t(
+                "AI chat is temporarily unavailable, so I can't verify this question against the scanned menu right now. Please confirm with the server.",
+                ru: "ИИ-чат временно недоступен, поэтому не могу проверить этот вопрос по отсканированному меню. Пожалуйста, уточни у официанта.",
+                ko: "AI 채팅이 일시적으로 불안정해 스캔한 메뉴 기준으로 이 질문을 확인할 수 없어요. 직원에게 확인해 주세요."
+            )
+            return (honestText, [], true)
+        }
+
+        if isGenericOrderTemplate {
+            let disclaimer = L10n.t(
+                "General ordering tip (not verified against this restaurant's menu):\n\n",
+                ru: "Общая подсказка по заказу (не проверено по меню этого ресторана):\n\n",
+                ko: "일반 주문 안내(이 매장 메뉴 기준 확인 아님):\n\n"
+            )
+            return (disclaimer + reply, quickReplies, true)
+        }
+
+        return (reply, quickReplies, false)
+    }
+
     func signOutAndRestartGuest() async {
-        let oldUserId = session?.user.id
-        clearPersistedChat(for: oldUserId)
+        resetAccountState()
         await client.signOut()
-        self.session = nil
-        self.profile = nil
-        self.scans = []
-        self.orders = []
-        self.messages = []
-        self.chatContext = ChatContext()
         await reloadSessionAndState()
+    }
+
+    private func resetAccountState() {
+        activateChat(nil)
+        savedChats = []
+        session = nil
+        profile = nil
+        scans = []
+        orders = []
+        messages = []
+        onboardingStep = -1
     }
 
     private func clearQuickReplies() {
