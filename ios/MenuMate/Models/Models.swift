@@ -638,6 +638,9 @@ enum MascotCharacter: String, CaseIterable, Codable, Equatable, Identifiable {
     case yuzu
     case mochi
 
+    static let available: [Self] = [.mochi]
+    static var canChoose: Bool { available.count > 1 }
+
     var id: String { rawValue }
 
     var displayName: String {
@@ -923,10 +926,7 @@ enum TasteOptions {
     }
 
     static let onboardingQuestions: [(text: String, quick: [String])] = [
-        (
-            "Hi, I'm **Bao** 🐼. What foods do you love — or hate?",
-            ["Noodles & grilled meat", "Seafood, no offal", "Anything goes"]
-        ),
+        firstOnboardingQuestion(for: .mochi),
         (
             "Any **allergies or diet rules**?",
             ["No allergies", "Shellfish allergy", "Vegetarian"]

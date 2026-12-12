@@ -31,13 +31,16 @@ final class AppState {
     var isLoadingDiary = false
 
     // Mascot selection (persisted in UserDefaults)
-    var selectedMascot: MascotCharacter = {
+    private var savedMascot: MascotCharacter = {
         if let raw = UserDefaults.standard.string(forKey: "menumate-mascot-v1"),
            let char = MascotCharacter(rawValue: raw) {
             return char
         }
-        return .bao
+        return .mochi
     }()
+    var selectedMascot: MascotCharacter {
+        MascotCharacter.available.contains(savedMascot) ? savedMascot : .mochi
+    }
     var hasChosenMascot: Bool = UserDefaults.standard.bool(forKey: "menumate-mascot-chosen-v1")
     var showMascotPicker = false
 
@@ -47,7 +50,8 @@ final class AppState {
     var showAuthSheet = false
 
     func selectMascot(_ mascot: MascotCharacter) {
-        selectedMascot = mascot
+        guard MascotCharacter.available.contains(mascot) else { return }
+        savedMascot = mascot
         hasChosenMascot = true
         UserDefaults.standard.set(mascot.rawValue, forKey: "menumate-mascot-v1")
         UserDefaults.standard.set(true, forKey: "menumate-mascot-chosen-v1")

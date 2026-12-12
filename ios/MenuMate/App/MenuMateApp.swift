@@ -7,7 +7,7 @@ struct MenuMateApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if appState.hasChosenMascot {
+                if !MascotCharacter.canChoose || appState.hasChosenMascot {
                     RootTabView(appState: appState)
                         .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 } else {
@@ -80,8 +80,10 @@ struct RootTabView: View {
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $appState.showMascotPicker) {
-            MascotPickerView(appState: appState, isFirstLaunch: false)
-                .presentationDetents([.large])
+            if MascotCharacter.canChoose {
+                MascotPickerView(appState: appState, isFirstLaunch: false)
+                    .presentationDetents([.large])
+            }
         }
     }
 }

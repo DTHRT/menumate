@@ -53,46 +53,14 @@ struct TasteProfileView: View {
                                     .lineLimit(2)
                             }
                             Spacer(minLength: 4)
-                            Button(L10n.t("Switch", ru: "Сменить", ko: "변경")) {
-                                Haptics.light()
-                                appState.showMascotPicker = true
-                            }
-                            .font(.caption.weight(.bold))
-                            .controlSize(.small)
-                            .mmProminentGlassButton()
-                        }
-
-                        HStack(spacing: 8) {
-                            ForEach(MascotCharacter.allCases) { char in
-                                let active = appState.selectedMascot == char
-                                Button {
-                                    Haptics.selection()
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.72)) {
-                                        appState.selectMascot(char)
-                                    }
-                                } label: {
-                                    VStack(spacing: 4) {
-                                        ZStack {
-                                            Circle()
-                                                .fill(active ? Theme.greenSoft : Theme.surface)
-                                            Image(char.assetName(for: .happy))
-                                                .resizable()
-                                                .scaledToFit()
-                                                .padding(3)
-                                        }
-                                        .frame(width: 44, height: 44)
-                                        .clipShape(Circle())
-                                        .overlay(
-                                            Circle()
-                                                .stroke(active ? Theme.green : Theme.greenBorder.opacity(0.6), lineWidth: active ? 3 : 1)
-                                        )
-                                        Text(char.displayName)
-                                            .font(.caption2.weight(active ? .bold : .medium))
-                                            .foregroundStyle(active ? Theme.greenDark : Theme.textSecondary)
-                                    }
-                                    .frame(maxWidth: .infinity)
+                            if MascotCharacter.canChoose {
+                                Button(L10n.t("Switch", ru: "Сменить", ko: "변경")) {
+                                    Haptics.light()
+                                    appState.showMascotPicker = true
                                 }
-                                .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                                .font(.caption.weight(.bold))
+                                .controlSize(.small)
+                                .mmProminentGlassButton()
                             }
                         }
                     }

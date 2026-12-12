@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Full-screen (on first launch) or sheet character picker for choosing one of the 5 MenuMate companions.
+/// Full-screen (on first launch) or sheet character picker for choosing a MenuMate companion.
 struct MascotPickerView: View {
     @Bindable var appState: AppState
     var isFirstLaunch: Bool = true
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selected: MascotCharacter = .bao
+    @State private var selected: MascotCharacter = .mochi
 
     var body: some View {
         ZStack {
@@ -95,15 +95,14 @@ struct MascotPickerView: View {
 
                 Spacer(minLength: 8)
 
-                // All 5 companions selector strip
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.t("ALL 5 COMPANIONS", ru: "ВСЕ 5 КОМПАНЬОНОВ", ko: "5명의 푸드 버디"))
+                    Text(L10n.t("COMPANIONS", ru: "КОМПАНЬОНЫ", ko: "푸드 버디"))
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 24)
 
                     HStack(spacing: 10) {
-                        ForEach(MascotCharacter.allCases) { char in
+                        ForEach(MascotCharacter.available) { char in
                             let isSelected = selected == char
                             Button {
                                 Haptics.selection()

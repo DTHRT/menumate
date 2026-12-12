@@ -175,32 +175,18 @@ struct ChatView: View {
                     TopProgressiveBlurOverlay()
 
                     ZStack {
-                        Button {
-                            Haptics.light()
-                            appState.showMascotPicker = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "pawprint.fill")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(Theme.greenDark)
-                                Text(appState.selectedMascot.displayName)
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundStyle(Theme.textSecondary.opacity(0.75))
+                        if MascotCharacter.canChoose {
+                            Button {
+                                Haptics.light()
+                                appState.showMascotPicker = true
+                            } label: {
+                                mascotHeaderLabel(showsChevron: true)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(Color.white.opacity(0.75), lineWidth: 0.85)
-                            )
-                            .shadow(color: Theme.greenDark.opacity(0.08), radius: 8, y: 2)
+                            .buttonStyle(BouncyButtonStyle(scale: 0.94))
+                            .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
+                        } else {
+                            mascotHeaderLabel(showsChevron: false)
                         }
-                        .buttonStyle(BouncyButtonStyle(scale: 0.94))
-                        .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
 
                         if appState.onboardingStep == 3 {
                             HStack {
@@ -264,6 +250,30 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    private func mascotHeaderLabel(showsChevron: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Theme.greenDark)
+            Text(appState.selectedMascot.displayName)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Theme.textSecondary.opacity(0.75))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.75), lineWidth: 0.85)
+        )
+        .shadow(color: Theme.greenDark.opacity(0.08), radius: 8, y: 2)
     }
 
     private func handleAnchorsChanged(_ anchors: [CompanionAnchor], stageHeight: CGFloat) {
