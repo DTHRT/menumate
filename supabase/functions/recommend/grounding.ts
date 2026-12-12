@@ -54,18 +54,45 @@ function isPriceGrounded(price: string, ocrPrices: Set<string>, compactOcrDigits
   return false;
 }
 
+function containsNonLatinScript(text: string): boolean {
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code > 0x024f && /\p{L}/u.test(ch)) return true;
+  }
+  return false;
+}
+
+function editDistance(a: string[], b: string[]): number {
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let curr = new Array<number>(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[b.length];
+}
+
 function isDishGrounded(
   dish: Record<string, unknown>,
   fullNormalizedOcr: string,
   compactOcr: string,
   normalizedLines: string[],
 ): boolean {
-  const candidates = [
-    typeof dish.original_name === "string" ? dish.original_name : "",
-    typeof dish.english_name === "string" ? dish.english_name : "",
-  ]
-    .map(normalizeGroundingText)
-    .filter(Boolean);
+  const ocrHasNonLatin = containsNonLatinScript(compactOcr);
+  const origNorm = normalizeGroundingText(typeof dish.original_name === "string" ? dish.original_name : "");
+  const engNorm = normalizeGroundingText(typeof dish.english_name === "string" ? dish.english_name : "");
+
+  // When both the dish and OCR use a non-Latin script (e.g. Korean/Japanese/Chinese),
+  // ground strictly against original_name so English translations can't match unrelated Latin text.
+  const candidates = origNorm && containsNonLatinScript(origNorm) && ocrHasNonLatin
+    ? [origNorm]
+    : [origNorm, engNorm].filter(Boolean);
 
   for (const candidate of candidates) {
     const compact = candidate.replace(/\s+/g, "");
@@ -83,15 +110,13 @@ function isDishGrounded(
 
     if (compact.length >= 3) {
       const targetChars = [...compact];
+      const maxDist = targetChars.length >= 6 ? 2 : 1;
       for (const line of normalizedLines) {
         const compactLine = line.replace(/\s+/g, "");
         if (compactLine.length < 2) continue;
-        const lineSet = new Set([...compactLine]);
-        const overlap = targetChars.filter((c) => lineSet.has(c)).length;
-        if (
-          overlap / targetChars.length >= 0.72 &&
-          Math.abs(compactLine.length - compact.length) <= Math.max(3, Math.floor(compact.length / 2))
-        ) {
+        const lineChars = [...compactLine];
+        if (Math.abs(lineChars.length - targetChars.length) > maxDist) continue;
+        if (editDistance(targetChars, lineChars) <= maxDist) {
           return true;
         }
       }

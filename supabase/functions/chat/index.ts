@@ -108,9 +108,20 @@ Deno.serve(async (req) => {
     });
     // deno-lint-ignore no-explicit-any
     let out: any;
+    let aiParsedOk = false;
     if (ai.ok) {
       const content = (await ai.json()).choices?.[0]?.message?.content;
-      out = typeof content === "string" && content.trim() ? JSON.parse(content) : null;
+      if (typeof content === "string" && content.trim()) {
+        try {
+          out = JSON.parse(content);
+          aiParsedOk = Boolean(out && typeof out === "object");
+        } catch {
+          out = null;
+        }
+      }
+      if (!aiParsedOk) {
+        out = offlineReply(task, messages, context, profile, user_language);
+      }
     }
     else {
       console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
@@ -123,7 +134,7 @@ Deno.serve(async (req) => {
       : lang === "russian" ? "Не удалось подтвердить предпочтения. Проверьте аллергии и диету в настройках."
       : "Couldn’t confirm your preferences. Review your allergies and diet in Settings.";
     let pu = out?.profile_update;
-    if (task === "onboard" && ai.ok) {
+    if (task === "onboard" && aiParsedOk) {
       pu = typeof out?.reply === "string" && out.reply.trim()
         ? reconcileOnboarding(
           messages.filter((message: { role: string }) => message.role === "user")

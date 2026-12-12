@@ -120,15 +120,53 @@ export function offlineReply(task: string, messages: { role: string; content: st
       repick: last,
     };
   if (context.dish && /order|закаж|how do i|주문/i.test(last)) return { ...howToOrder(context.dish, context.country, context.language, userLanguage), profile_update: null };
-  if (/tablet|планшет|키오스크|kiosk/i.test(last) && !/\bno\b|нет/i.test(last))
-    return { reply: `Easy: order right on the tablet 👍\n\n- Look for **${(context.dish?.original_name || "the dish name").replace(/\s*\(.*?\)/g, "")}** or its photo (the language button, often 🌐 or "EN", switches to English).\n- Tap it, set the quantity, then tap **주문하기** (ju-mun-ha-gi, "order").\n- Need water or more side dishes? Many tablets have a **호출** (call staff) button too.`, quick_replies: [], profile_update: null };
-  if (/bell|кнопк|звон/i.test(last))
-    return { reply: `Press the bell 🔔, and when the server comes, show them the dish or say **"${(context.dish?.original_name || "이거").replace(/\s*\(.*?\)/g, "")} 하나 주세요"** (... hana ju-se-yo, "one, please").`, quick_replies: [], profile_update: null };
-  if (/^no|nothing|нет|ничего/i.test(last))
-    return { reply: `No problem: raise your hand and say **"저기요!"** (jeo-gi-yo). When they come, point at the dish or tap **Show the server** below.`, quick_replies: [], profile_update: null };
+  if (/tablet|планшет|키오스크|kiosk/i.test(last) && !/\bno\b|нет|없/i.test(last)) {
+    const dishName = (context.dish?.original_name || (lang === "russian" ? "название блюда" : lang === "korean" ? "메뉴 이름" : "the dish name")).replace(/\s*\(.*?\)/g, "");
+    if (lang === "russian") {
+      return { reply: `Общая подсказка (не проверено по меню этого ресторана):\n\nНайдите **${dishName}** на планшете, выберите количество и нажмите **주문하기** (заказать).`, quick_replies: [], profile_update: null };
+    }
+    if (lang === "korean") {
+      return { reply: `일반 주문 안내(이 매장 메뉴 기준 확인 아님):\n\n태블릿에서 **${dishName}**를 선택하고 수량을 맞춘 뒤 **주문하기**를 눌러주세요.`, quick_replies: [], profile_update: null };
+    }
+    return { reply: `General ordering tip (not verified against this restaurant's menu):\n\nLook for **${dishName}** on the tablet, set the quantity, and tap **주문하기** (order).`, quick_replies: [], profile_update: null };
+  }
+  if (/bell|кнопк|звон|벨/i.test(last)) {
+    const dishName = (context.dish?.original_name || "이거").replace(/\s*\(.*?\)/g, "");
+    if (lang === "russian") {
+      return { reply: `Общая подсказка (не проверено по меню этого ресторана): нажмите кнопку вызова 🔔 и покажите блюдо или скажите **«${dishName} 하나 주세요»**.`, quick_replies: [], profile_update: null };
+    }
+    if (lang === "korean") {
+      return { reply: `일반 주문 안내(이 매장 메뉴 기준 확인 아님): 호출 벨 🔔을 누르고 직원에게 메뉴를 보여주거나 **"${dishName} 하나 주세요"**라고 말씀해 주세요.`, quick_replies: [], profile_update: null };
+    }
+    return { reply: `General ordering tip (not verified against this restaurant's menu): press the bell 🔔, then show the dish or say **"${dishName} 하나 주세요"**.`, quick_replies: [], profile_update: null };
+  }
+  if (/^no|nothing|нет|ничего|둘 다 없/i.test(last)) {
+    if (lang === "russian") {
+      return { reply: `Общая подсказка (не проверено по меню этого ресторана): поднимите руку, скажите **«저기요!»** и нажмите **Показать официанту** ниже.`, quick_replies: [], profile_update: null };
+    }
+    if (lang === "korean") {
+      return { reply: `일반 주문 안내(이 매장 메뉴 기준 확인 아님): 손을 들고 **"저기요!"**라고 부른 뒤 아래 **직원에게 보여주기**를 보여주세요.`, quick_replies: [], profile_update: null };
+    }
+    return { reply: `General ordering tip (not verified against this restaurant's menu): raise your hand, say **"저기요!"**, and tap **Show the server** below.`, quick_replies: [], profile_update: null };
+  }
   if (NEG.test(last) || /love|like|prefer|vegetarian|vegan|spic|люблю|остр|предпоч/i.test(last)) {
     const p = parseProfile([last], profile);
     return { reply: `Got it. Your taste now: ${summary(p)}. I'll use this for your next menu.`, quick_replies: [], profile_update: p };
   }
-  return { reply: "I'm in light mode right now 🥟 I can still read the **sample Korean menu**, update your taste (e.g. \"I'm allergic to shrimp\"), and help you order a dish you picked.", quick_replies: ["Try a sample Korean menu"], profile_update: null };
+  if (context.scanId) {
+    if (lang === "russian") {
+      return { reply: "ИИ-чат временно недоступен, поэтому я не могу подтвердить детали блюд, цены или аллергены по этому меню. Попробуй снова чуть позже или проверь состав напрямую у официанта.", quick_replies: [], profile_update: null };
+    }
+    if (lang === "korean") {
+      return { reply: "AI 채팅이 일시적으로 불안정해 이 메뉴의 상세 정보, 가격, 알레르기를 확인할 수 없어요. 잠시 후 다시 시도하거나 직원에게 직접 확인해 주세요.", quick_replies: [], profile_update: null };
+    }
+    return { reply: "AI chat is temporarily unavailable, so I can't verify dish details, prices, or allergens from this menu right now. Please try again in a moment or confirm directly with the server.", quick_replies: [], profile_update: null };
+  }
+  if (lang === "russian") {
+    return { reply: "ИИ-чат временно недоступен — сейчас я не могу отвечать на свободные вопросы, но ты можешь попробовать пример меню или повторить чуть позже.", quick_replies: ["Попробовать пример корейского меню"], profile_update: null };
+  }
+  if (lang === "korean") {
+    return { reply: "AI 채팅이 일시적으로 불안정해요. 잠시 후 다시 시도하거나 샘플 한국 메뉴를 체험해 볼 수 있어요.", quick_replies: ["샘플 한국 메뉴 체험하기"], profile_update: null };
+  }
+  return { reply: "AI chat is temporarily unavailable right now — please try again in a moment, or try the sample Korean menu.", quick_replies: ["Try a sample Korean menu"], profile_update: null };
 }

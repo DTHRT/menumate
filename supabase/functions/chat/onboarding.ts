@@ -19,7 +19,7 @@ const DIETS: [string, RegExp][] = [
   ["No beef", /\bno beef\b|без говядин|не ем говядин|(?:소고기|쇠고기).{0,8}(?:안 먹|못 먹|제외|금지)/i],
 ];
 
-const RESTRICTION = /allerg|intoleran|can't eat|cannot eat|must avoid|аллерг|непереносим|нельзя|ал레르기|알러지|못 먹/i;
+const RESTRICTION = /allerg|intoleran|can't eat|cannot eat|must avoid|аллерг|непереносим|нельзя|알레르기|알러지|못 먹/i;
 const NO_RESTRICTIONS = /^(?:no allerg(?:y|ies)|no (?:dietary )?restrictions|none|нет аллерги[ий]|без аллерги[ий]|нет ограничений|알레르기 없(?:음|어요)|알레르기가 없어요|제한 없어요)[.!\s]*$/i;
 
 export function onboardingRestrictions(answers: string[]) {
@@ -45,9 +45,14 @@ export function reconcileOnboarding(
   const local = onboardingRestrictions(answers);
   if (local.conflict) return null;
   const items: unknown[] = Array.isArray(parsed.allergies) ? parsed.allergies : [];
-  const modelAllergies = ALLERGENS.filter(([name, re]) => items.some(
-    (item) => typeof item === "string" && (name.toLowerCase() === item.trim().toLowerCase() || re.test(item)),
-  )).map(([name]) => name);
+  const modelAllergies: string[] = [];
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || NO_RESTRICTIONS.test(trimmed)) continue;
+    const standard = ALLERGENS.find(([name, re]) => name.toLowerCase() === trimmed.toLowerCase() || re.test(trimmed))?.[0];
+    modelAllergies.push(standard ?? trimmed);
+  }
   const modelDiet = typeof parsed.diet === "string" ? parsed.diet.trim() : "";
   const diet = local.diet ?? (DIETS.find(([, re]) => re.test(modelDiet))?.[0] || modelDiet || "none");
   const allergies = [...new Set([...modelAllergies, ...local.allergies])];

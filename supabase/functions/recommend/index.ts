@@ -113,6 +113,17 @@ export function localizedFallbackIntro(
   return "Other picks from this menu";
 }
 
+function localizedUnreadableError(userLanguage: string): string {
+  const lang = String(userLanguage || "").trim().toLowerCase();
+  if (lang === "russian") {
+    return "Не удалось надёжно прочитать это меню. Сделай более чёткое и ровное фото меню целиком, чтобы я ничего не выдумывал.";
+  }
+  if (lang === "korean") {
+    return "이 메뉴판을 정확하게 읽지 못했어요. 추측하지 않도록 메뉴가 또렷하고 똑바로 보이게 다시 찍어 주세요.";
+  }
+  return "I couldn't read this menu clearly enough to be sure. Please take a sharper, upright photo of the menu so I don't guess.";
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -141,6 +152,14 @@ Deno.serve(async (req) => {
       ]);
       if (!old) return json({ error: "Menu not found" }, 404);
       const dishes = (old.result.dishes ?? []).map((d: Record<string, unknown>) => enrichDishSafety(d));
+      if (!dishes.length) {
+        const result = { ...old.result, dishes: [], top_picks: [] };
+        return json({
+          scan_id,
+          result,
+          intro: localizedFallbackIntro(user_language, true, "", String(request)),
+        });
+      }
 
       const ai = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
@@ -245,10 +264,10 @@ Deno.serve(async (req) => {
     }
     if (result?.unreadable === true) {
       return json({
+        error: localizedUnreadableError(user_language),
         unreadable: true,
         unreadable_reason: String(result.unreadable_reason ?? "unreadable"),
-        result: { ...result, dishes: [], top_picks: [], unreadable: true },
-      });
+      }, 422);
     }
     result.dishes = (Array.isArray(result.dishes) ? result.dishes : []).map((d: Record<string, unknown>) =>
       normalizeDishLocalization(
@@ -268,10 +287,10 @@ Deno.serve(async (req) => {
       const grounding = verifyDishesAgainstOcr(result.dishes, result.top_picks, cleanedOcrLines);
       if (grounding.unreliable) {
         return json({
+          error: localizedUnreadableError(user_language),
           unreadable: true,
           unreadable_reason: "ocr_mismatch",
-          result: { ...result, dishes: [], top_picks: [], unreadable: true, unreadable_reason: "ocr_mismatch" },
-        });
+        }, 422);
       }
       result.dishes = grounding.dishes;
       result.top_picks = grounding.top_picks;
