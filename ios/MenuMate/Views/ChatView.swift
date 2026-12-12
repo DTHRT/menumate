@@ -52,6 +52,7 @@ struct ChatView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { stageGeo in
+                let chatTopPadding: CGFloat = 64
                 ZStack(alignment: .topLeading) {
                     AmbientGreenBackdrop()
 
@@ -87,8 +88,14 @@ struct ChatView: View {
                                     .id("bottom-anchor")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minHeight: max(0, stageGeo.size.height - chatTopPadding), alignment: .top)
+                            .background {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { isInputFocused = false }
+                            }
                         }
-                        .safeAreaPadding(.top, 64)
+                        .safeAreaPadding(.top, chatTopPadding)
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
                             isNearBottom: $isNearBottom,
@@ -594,6 +601,7 @@ struct ChatView: View {
                 if let jpeg = message.imageJPEG, let uiImage = UIImage(data: jpeg) {
                     Button {
                         Haptics.light()
+                        isInputFocused = false
                         viewingPhoto = ViewedPhoto(id: message.id, image: uiImage)
                     } label: {
                         Image(uiImage: uiImage)
@@ -642,6 +650,8 @@ struct ChatView: View {
                         .padding(.vertical, 10)
                         .background(Theme.greenGradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .shadow(color: Theme.green.opacity(0.20), radius: 8, y: 3)
+                        .contentShape(Rectangle())
+                        .onTapGesture { isInputFocused = false }
                 }
             }
             .padding(.horizontal, 16)
@@ -659,6 +669,8 @@ struct ChatView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
                             .mmGlassCard(cornerRadius: 18, tint: mood == .warn ? Color.orange.opacity(0.12) : nil)
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(TapGesture().onEnded { isInputFocused = false })
                     }
 
                     if !isStreaming, let serveDish = message.serveDish {
