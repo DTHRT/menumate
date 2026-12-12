@@ -45,7 +45,7 @@ struct PeppersView: View {
     }
 }
 
-// MARK: - Dish Photo with Wikipedia / Commons Fallback
+// MARK: - Dish Photo with Live Studio-Photo Loader & Auto-Refresh
 
 struct DishPhotoView: View {
     let dish: Dish
@@ -55,6 +55,8 @@ struct DishPhotoView: View {
     var smallPlaceholder: Bool = false
 
     @State private var resolvedURL: URL?
+    @State private var isRenderingPhoto: Bool = true
+    @State private var shimmerPhase: CGFloat = -1.0
 
     var body: some View {
         Color.clear
@@ -62,46 +64,124 @@ struct DishPhotoView: View {
             .frame(maxWidth: .infinity)
             .overlay {
                 if let url = resolvedURL {
-                    AsyncImage(url: url) { phase in
+                    AsyncImage(url: url, transaction: Transaction(animation: .easeInOut(duration: 0.3))) { phase in
                         switch phase {
                         case .success(let image):
                             image
                                 .resizable()
                                 .scaledToFill()
+                                .transition(.opacity)
                         case .failure:
-                            placeholder
+                            staticPlaceholder
                         case .empty:
-                            ZStack {
-                                placeholder
-                                ProgressView()
-                                    .tint(Theme.green)
-                            }
+                            renderingLoader(label: "Loading photo…")
                         @unknown default:
-                            placeholder
+                            staticPlaceholder
                         }
                     }
+                } else if isRenderingPhoto {
+                    renderingLoader(label: "Rendering photo…")
                 } else {
-                    placeholder
+                    staticPlaceholder
                 }
             }
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .task(id: "\(imageURLString ?? "")|\(dish.englishName)") {
+                isRenderingPhoto = true
                 if let imageURLString,
                    !imageURLString.contains("wikimedia.org"),
                    !imageURLString.contains("wikipedia.org"),
                    let url = URL(string: imageURLString) {
                     resolvedURL = url
+                    isRenderingPhoto = false
                     return
                 }
-                resolvedURL = await DishImageService.shared.imageURL(
-                    english: dish.englishName,
-                    original: dish.originalName
-                )
+
+                // Poll Supabase until background studio photo generation completes (up to ~60s).
+                let maxAttempts = 24
+                for attempt in 0..<maxAttempts {
+                    if Task.isCancelled { return }
+                    let status = await DishImageService.shared.resolveStatus(
+                        english: dish.englishName,
+                        original: dish.originalName
+                    )
+                    if Task.isCancelled { return }
+                    switch status {
+                    case .ready(let url):
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            resolvedURL = url
+                            isRenderingPhoto = false
+                        }
+                        return
+                    case .pending:
+                        isRenderingPhoto = true
+                    case .missing:
+                        // First few attempts stay in rendering state in case DB trigger just fired.
+                        if attempt >= 4 {
+                            isRenderingPhoto = false
+                            return
+                        }
+                    }
+                    try? await Task.sleep(for: .seconds(2.5))
+                }
+                isRenderingPhoto = false
             }
     }
 
-    private var placeholder: some View {
+    private func renderingLoader(label: String) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.86, green: 0.97, blue: 0.90),
+                    Color(red: 0.93, green: 0.99, blue: 0.95)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            // Smooth Apple-style diagonal shimmer sweep
+            GeometryReader { geo in
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        Color.white.opacity(0.55),
+                        .clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .frame(width: geo.size.width * 0.7)
+                .offset(x: shimmerPhase * geo.size.width * 1.4)
+                .onAppear {
+                    shimmerPhase = -1.0
+                    withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) {
+                        shimmerPhase = 1.2
+                    }
+                }
+            }
+
+            if smallPlaceholder {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(Theme.greenDark)
+            } else {
+                VStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(Theme.greenDark)
+                    Text(label)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.greenDark.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.75), in: Capsule())
+                }
+            }
+        }
+    }
+
+    private var staticPlaceholder: some View {
         LinearGradient(
             colors: [
                 Color(red: 0.78, green: 0.96, blue: 0.85),

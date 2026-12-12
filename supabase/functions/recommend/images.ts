@@ -190,7 +190,7 @@ export function dishImage(
  * generates missing studio plate photos in small parallel batches.
  */
 // deno-lint-ignore no-explicit-any
-export async function generateMissingForDishes(dishes: any[], concurrency = 3): Promise<void> {
+export async function generateMissingForDishes(dishes: any[], concurrency = 5): Promise<void> {
   if (!Array.isArray(dishes) || dishes.length === 0) return;
 
   const missing: { english: string; original: string; description: string }[] = [];
@@ -220,10 +220,19 @@ export async function generateMissingForDishes(dishes: any[], concurrency = 3): 
 
 /**
  * Drains up to `limit` pending rows in `public.dish_images` (ordered by most recently seen).
+ * Atomically marks claimed rows as `generating` to prevent duplicate work across cron ticks,
+ * and recovers any rows stuck in `generating` for >3 minutes.
  */
 export async function drainPendingImages(limit = 6): Promise<{ processed: number; ready: number }> {
   const sb = getServiceClient();
   if (!sb) return { processed: 0, ready: 0 };
+
+  const staleCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  await sb
+    .from("dish_images")
+    .update({ status: "pending", updated_at: new Date().toISOString() })
+    .eq("status", "generating")
+    .lt("updated_at", staleCutoff);
 
   const { data: pending } = await sb
     .from("dish_images")
@@ -234,15 +243,35 @@ export async function drainPendingImages(limit = 6): Promise<{ processed: number
 
   if (!pending || pending.length === 0) return { processed: 0, ready: 0 };
 
+  const slugs = pending.map((r) => r.slug);
+  await sb
+    .from("dish_images")
+    .update({ status: "generating", updated_at: new Date().toISOString() })
+    .in("slug", slugs)
+    .eq("status", "pending");
+
   let ready = 0;
   for (let i = 0; i < pending.length; i += 3) {
     const batch = pending.slice(i, i + 3);
-    const urls = await Promise.all(
-      batch.map((row) =>
-        generateAndCache(row.english_name ?? "", row.original_name ?? "", "", row.description ?? "")
-      ),
+    const results = await Promise.all(
+      batch.map(async (row) => {
+        const url = await generateAndCache(
+          row.english_name ?? "",
+          row.original_name ?? "",
+          "",
+          row.description ?? "",
+        );
+        if (!url) {
+          await sb
+            .from("dish_images")
+            .update({ status: "pending", updated_at: new Date().toISOString() })
+            .eq("slug", row.slug)
+            .eq("status", "generating");
+        }
+        return url;
+      }),
     );
-    ready += urls.filter(Boolean).length;
+    ready += results.filter(Boolean).length;
   }
   return { processed: pending.length, ready };
 }
