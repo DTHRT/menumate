@@ -4,16 +4,162 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-// MARK: - Live Camera Session Controller (shared between grid tile & full-screen viewfinder)
+// MARK: - Live Camera Session Pipeline (strictly serialized on sessionQueue)
 
-@MainActor
-@Observable
-final class LiveCameraController: NSObject {
+private final class CameraPipeline: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.menumate.camera.session")
     private let photoOutput = AVCapturePhotoOutput()
     private var videoInput: AVCaptureDeviceInput?
-    private var captureCompletion: ((UIImage?) -> Void)?
+    private var isConfigured = false
+    private var pendingCapture: (@Sendable (UIImage?) -> Void)?
+
+    func configureAndStart(
+        onConfigured: @escaping @Sendable (_ available: Bool, _ maxZoom: CGFloat) -> Void,
+        onRunningChanged: @escaping @Sendable (Bool) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isConfigured {
+                self.session.beginConfiguration()
+                self.session.sessionPreset = .photo
+
+                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                      let input = try? AVCaptureDeviceInput(device: device),
+                      self.session.canAddInput(input) else {
+                    self.session.commitConfiguration()
+                    onConfigured(false, 1.0)
+                    return
+                }
+
+                self.session.addInput(input)
+                self.videoInput = input
+
+                if self.session.canAddOutput(self.photoOutput) {
+                    self.session.addOutput(self.photoOutput)
+                    self.photoOutput.maxPhotoQualityPrioritization = .balanced
+                }
+
+                self.session.commitConfiguration()
+                self.isConfigured = true
+                let maxZ = min(max(device.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+                onConfigured(true, maxZ)
+            }
+
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+            onRunningChanged(true)
+        }
+    }
+
+    func stop(onStopped: @escaping @Sendable () -> Void) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            self.session.stopRunning()
+            onStopped()
+        }
+    }
+
+    func switchCamera(
+        to targetPosition: AVCaptureDevice.Position,
+        onSwitched: @escaping @Sendable (_ isFront: Bool, _ maxZoom: CGFloat) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self,
+                  let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: targetPosition),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
+
+            self.session.beginConfiguration()
+            if let old = self.videoInput {
+                self.session.removeInput(old)
+            }
+            if self.session.canAddInput(newInput) {
+                self.session.addInput(newInput)
+                self.videoInput = newInput
+            } else if let old = self.videoInput, self.session.canAddInput(old) {
+                self.session.addInput(old)
+            }
+            self.session.commitConfiguration()
+
+            let maxZ = min(max(newDevice.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+            onSwitched(targetPosition == .front, maxZ)
+        }
+    }
+
+    func setZoom(_ clamped: CGFloat) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = clamped
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func focus(at normalizedPoint: CGPoint) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = normalizedPoint
+                    device.focusMode = .autoFocus
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = normalizedPoint
+                    device.exposureMode = .autoExpose
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func capturePhoto(
+        flashMode: AVCaptureDevice.FlashMode,
+        completion: @escaping @Sendable (UIImage?) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self else {
+                completion(nil)
+                return
+            }
+            self.pendingCapture = completion
+            let settings = AVCapturePhotoSettings()
+            if self.photoOutput.supportedFlashModes.contains(flashMode) {
+                settings.flashMode = flashMode
+            }
+            self.photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        let image: UIImage?
+        if error == nil, let data = photo.fileDataRepresentation() {
+            image = UIImage(data: data)
+        } else {
+            image = nil
+        }
+        sessionQueue.async { [weak self] in
+            let cb = self?.pendingCapture
+            self?.pendingCapture = nil
+            cb?(image)
+        }
+    }
+}
+
+// MARK: - Live Camera Session Controller (shared between grid tile & full-screen viewfinder)
+
+@MainActor
+@Observable
+final class LiveCameraController {
+    private let pipeline = CameraPipeline()
+    var session: AVCaptureSession { pipeline.session }
 
     var isAuthorized = false
     var authorizationDenied = false
@@ -24,8 +170,6 @@ final class LiveCameraController: NSObject {
     var zoomFactor: CGFloat = 1.0
     var maxZoomFactor: CGFloat = 5.0
     var isCapturing = false
-
-    private var isConfigured = false
 
     func start() {
         #if targetEnvironment(simulator)
@@ -62,54 +206,30 @@ final class LiveCameraController: NSObject {
     }
 
     func stop() {
-        sessionQueue.async { [weak self] in
-            guard let self, self.session.isRunning else { return }
-            self.session.stopRunning()
+        pipeline.stop { [weak self] in
             Task { @MainActor in
-                self.isRunning = false
+                self?.isRunning = false
             }
         }
     }
 
     private func configureAndStart() {
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            if !self.isConfigured {
-                self.session.beginConfiguration()
-                self.session.sessionPreset = .photo
-
-                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                      let input = try? AVCaptureDeviceInput(device: device),
-                      self.session.canAddInput(input) else {
-                    self.session.commitConfiguration()
-                    Task { @MainActor in self.isAvailable = false }
-                    return
-                }
-
-                self.session.addInput(input)
-                self.videoInput = input
-
-                if self.session.canAddOutput(self.photoOutput) {
-                    self.session.addOutput(self.photoOutput)
-                    self.photoOutput.maxPhotoQualityPrioritization = .balanced
-                }
-
-                self.session.commitConfiguration()
-                self.isConfigured = true
-                let maxZ = min(max(device.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+        pipeline.configureAndStart(
+            onConfigured: { [weak self] available, maxZ in
                 Task { @MainActor in
-                    self.isAvailable = true
-                    self.maxZoomFactor = maxZ
+                    guard let self else { return }
+                    self.isAvailable = available
+                    if available {
+                        self.maxZoomFactor = maxZ
+                    }
+                }
+            },
+            onRunningChanged: { [weak self] running in
+                Task { @MainActor in
+                    self?.isRunning = running
                 }
             }
-
-            if !self.session.isRunning {
-                self.session.startRunning()
-            }
-            Task { @MainActor in
-                self.isRunning = true
-            }
-        }
+        )
     }
 
     func cycleFlashMode() {
@@ -124,26 +244,10 @@ final class LiveCameraController: NSObject {
     func toggleCameraPosition() {
         guard isAvailable else { return }
         let targetPosition: AVCaptureDevice.Position = isUsingFrontCamera ? .back : .front
-        sessionQueue.async { [weak self] in
-            guard let self,
-                  let newDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: targetPosition),
-                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
-
-            self.session.beginConfiguration()
-            if let old = self.videoInput {
-                self.session.removeInput(old)
-            }
-            if self.session.canAddInput(newInput) {
-                self.session.addInput(newInput)
-                self.videoInput = newInput
-            } else if let old = self.videoInput, self.session.canAddInput(old) {
-                self.session.addInput(old)
-            }
-            self.session.commitConfiguration()
-
-            let maxZ = min(max(newDevice.activeFormat.videoMaxZoomFactor, 1.0), 5.0)
+        pipeline.switchCamera(to: targetPosition) { [weak self] isFront, maxZ in
             Task { @MainActor in
-                self.isUsingFrontCamera = (targetPosition == .front)
+                guard let self else { return }
+                self.isUsingFrontCamera = isFront
                 self.zoomFactor = 1.0
                 self.maxZoomFactor = maxZ
             }
@@ -153,70 +257,25 @@ final class LiveCameraController: NSObject {
     func setZoom(_ factor: CGFloat) {
         let clamped = min(max(factor, 1.0), maxZoomFactor)
         zoomFactor = clamped
-        sessionQueue.async { [weak self] in
-            guard let device = self?.videoInput?.device else { return }
-            do {
-                try device.lockForConfiguration()
-                device.videoZoomFactor = clamped
-                device.unlockForConfiguration()
-            } catch {}
-        }
+        pipeline.setZoom(clamped)
     }
 
     func focus(at normalizedPoint: CGPoint) {
-        sessionQueue.async { [weak self] in
-            guard let device = self?.videoInput?.device else { return }
-            do {
-                try device.lockForConfiguration()
-                if device.isFocusPointOfInterestSupported {
-                    device.focusPointOfInterest = normalizedPoint
-                    device.focusMode = .autoFocus
-                }
-                if device.isExposurePointOfInterestSupported {
-                    device.exposurePointOfInterest = normalizedPoint
-                    device.exposureMode = .autoExpose
-                }
-                device.unlockForConfiguration()
-            } catch {}
-        }
+        pipeline.focus(at: normalizedPoint)
     }
 
-    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+    func capturePhoto(completion: @escaping @MainActor (UIImage?) -> Void) {
         guard isAvailable, isRunning, !isCapturing else {
             completion(nil)
             return
         }
         isCapturing = true
-        captureCompletion = completion
         let desiredFlash = flashMode
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            let settings = AVCapturePhotoSettings()
-            if self.photoOutput.supportedFlashModes.contains(desiredFlash) {
-                settings.flashMode = desiredFlash
+        pipeline.capturePhoto(flashMode: desiredFlash) { [weak self] image in
+            Task { @MainActor in
+                self?.isCapturing = false
+                completion(image)
             }
-            self.photoOutput.capturePhoto(with: settings, delegate: self)
-        }
-    }
-}
-
-extension LiveCameraController: AVCapturePhotoCaptureDelegate {
-    nonisolated func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        let image: UIImage?
-        if error == nil, let data = photo.fileDataRepresentation() {
-            image = UIImage(data: data)
-        } else {
-            image = nil
-        }
-        Task { @MainActor in
-            self.isCapturing = false
-            let cb = self.captureCompletion
-            self.captureCompletion = nil
-            cb?(image)
         }
     }
 }
