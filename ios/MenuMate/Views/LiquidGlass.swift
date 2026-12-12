@@ -52,7 +52,7 @@ struct AmbientGreenBackdrop: View {
                 colors: [
                     Theme.mintGlow.opacity(0.75),
                     Theme.greenSoft.opacity(0.35),
-                    Color(.systemBackground)
+                    Theme.surface
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing

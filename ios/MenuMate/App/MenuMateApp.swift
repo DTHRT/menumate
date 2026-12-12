@@ -17,6 +17,7 @@ struct MenuMateApp: App {
             }
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: appState.hasChosenMascot)
             .tint(Theme.green)
+            .preferredColorScheme(.light)
             .task {
                 await appState.bootstrapIfNeeded()
             }
