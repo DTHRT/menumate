@@ -25,6 +25,9 @@ struct ChatView: View {
     @State private var companionStandingMood: MascotMood = .happy
     @State private var companionMoveTask: Task<Void, Never>?
     @State private var companionScanTask: Task<Void, Never>?
+    @State private var companionSettleTask: Task<Void, Never>?
+    @State private var latestAnchors: [CompanionAnchor] = []
+    @State private var latestStageHeight: CGFloat = 0
     @State private var companionScanOffsetY: CGFloat = 0
     @State private var companionLandingSquashY: CGFloat = 1.0
     @State private var parkedPlaneVisible = false
@@ -179,7 +182,14 @@ struct ChatView: View {
                 }
                 .coordinateSpace(name: "chat-stage")
                 .onPreferenceChange(CompanionAnchorKey.self) { anchors in
-                    updateCompanionPosition(anchors: anchors, stageHeight: stageGeo.size.height)
+                    latestAnchors = anchors
+                    latestStageHeight = stageGeo.size.height
+                    handleAnchorsChanged(anchors, stageHeight: stageGeo.size.height)
+                }
+                .onChange(of: userIsDragging) { _, dragging in
+                    if !dragging {
+                        scheduleCompanionSettle(delayMs: 220)
+                    }
                 }
             }
             .overlay(alignment: .top) {
@@ -265,6 +275,58 @@ struct ChatView: View {
         }
     }
 
+    private func handleAnchorsChanged(_ anchors: [CompanionAnchor], stageHeight: CGFloat) {
+        guard !anchors.isEmpty, stageHeight > 100 else { return }
+
+        // First entrance: arrive immediately
+        if !companionHasArrived {
+            updateCompanionPosition(anchors: anchors, stageHeight: stageHeight)
+            return
+        }
+
+        // If an active menu photo scan just started, walk over to inspect it immediately without waiting for scroll settle
+        if appState.busyLabel != nil,
+           let lastMsg = appState.messages.last,
+           lastMsg.role == .user,
+           lastMsg.imageJPEG != nil,
+           anchors.contains(where: { $0.id == "photo-\(lastMsg.id)" }),
+           companionTargetId != "photo-\(lastMsg.id)" {
+            companionSettleTask?.cancel()
+            updateCompanionPosition(anchors: anchors, stageHeight: stageHeight)
+            return
+        }
+
+        // While user is scrolling or decelerating, gently keep current target aligned if it's still on-screen,
+        // and wait for scrolling to settle before making ONE calm trip to the final destination!
+        let topBound: CGFloat = 88
+        let bottomBound: CGFloat = max(topBound + 80, stageHeight - 172)
+        if let currentId = companionTargetId,
+           let current = anchors.first(where: { $0.id == currentId }),
+           current.minY >= topBound - 30 && current.minY <= bottomBound + 20,
+           companionMode == .standing || companionMode == .inspecting {
+            let clampedY = min(max(current.minY - 6, topBound), bottomBound - 36)
+            if abs(clampedY - companionY) > 1.5 {
+                companionY = clampedY
+            }
+        }
+
+        // Debounce target switching until scroll stops moving for 260ms (and finger is lifted)
+        if !userIsDragging {
+            scheduleCompanionSettle(delayMs: 260)
+        } else {
+            companionSettleTask?.cancel()
+        }
+    }
+
+    private func scheduleCompanionSettle(delayMs: Int) {
+        companionSettleTask?.cancel()
+        companionSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            guard !Task.isCancelled, !userIsDragging else { return }
+            updateCompanionPosition(anchors: latestAnchors, stageHeight: latestStageHeight)
+        }
+    }
+
     private func updateCompanionPosition(anchors: [CompanionAnchor], stageHeight: CGFloat) {
         guard stageHeight > 180, !anchors.isEmpty else { return }
 
@@ -300,7 +362,9 @@ struct ChatView: View {
         }
 
         let clampedY = min(max(target.minY - 6, topBound), bottomBound - 36)
-        let desiredX: CGFloat = target.isPhoto ? 64 : 10
+        // Place the companion right at the actual uploaded photo's left edge so the extended magnifying glass
+        // reaches the photo border without covering menu text or blocking taps (.allowsHitTesting(false))
+        let desiredX: CGFloat = target.isPhoto ? max(8, target.minX - 62) : 10
 
         // First entrance: walk smoothly in from left edge with visible alternating footsteps
         if !companionHasArrived {
@@ -312,12 +376,12 @@ struct ChatView: View {
             companionX = -82
             companionMode = .walking
 
-            withAnimation(.easeInOut(duration: 0.92)) {
+            withAnimation(.easeInOut(duration: 1.45)) {
                 companionX = desiredX
             }
             companionMoveTask?.cancel()
             companionMoveTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(930))
+                try? await Task.sleep(for: .milliseconds(1480))
                 guard !Task.isCancelled else { return }
                 if target.isPhoto {
                     startPhotoInspection()
@@ -363,98 +427,98 @@ struct ChatView: View {
         }
 
         if target.isPhoto {
-            // Walk right up beside the active menu photo, then carefully read it line by line with magnifying glass!
+            // Walk calmly right up to the actual menu photo's left edge, then read it line by line with magnifying glass!
             companionMode = .walking
-            let walkSecs = min(1.05, max(0.65, Double(viewportDistance + abs(desiredX - companionX)) / 240.0))
+            let walkSecs = min(1.55, max(1.05, Double(viewportDistance + abs(desiredX - companionX)) / 155.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
                     companionY = min(max(target.minY + 14, topBound), bottomBound - 50)
                 }
-                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 40))
+                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 50))
                 guard !Task.isCancelled else { return }
                 startPhotoInspection()
             }
         } else if messageJump >= 3 || viewportDistance > 200 {
-            // Far scroll -> slower, readable airplane glide, touchdown bounce, visible climb-out from open cockpit, then walk!
+            // Far scroll -> calm, ~1.5x slower airplane glide, soft touchdown bounce, visible cockpit climb-out, then walk!
             companionMode = .flying
             parkedPlaneVisible = false
             companionX = -115
             companionY = max(topBound, clampedY - 30)
-            companionPlaneAngle = -15
+            companionPlaneAngle = -14
             companionHopY = 0
             companionLandingSquashY = 1.0
 
             companionMoveTask = Task { @MainActor in
-                // Phase 1: Smooth glide-in & approach (0.78s)
-                withAnimation(.easeOut(duration: 0.78)) {
+                // Phase 1: Smooth glide-in & approach (1.20s)
+                withAnimation(.easeOut(duration: 1.20)) {
                     companionX = -10
                     companionY = clampedY
                     companionPlaneAngle = 0
                 }
-                try? await Task.sleep(for: .milliseconds(790))
+                try? await Task.sleep(for: .milliseconds(1220))
                 guard !Task.isCancelled else { return }
 
-                // Phase 2: Gentle touchdown suspension bounce (0.26s)
-                withAnimation(.easeIn(duration: 0.11)) {
-                    companionLandingSquashY = 0.88
+                // Phase 2: Gentle touchdown suspension bounce (0.40s)
+                withAnimation(.easeIn(duration: 0.16)) {
+                    companionLandingSquashY = 0.90
                 }
-                try? await Task.sleep(for: .milliseconds(115))
+                try? await Task.sleep(for: .milliseconds(170))
                 guard !Task.isCancelled else { return }
-                withAnimation(.spring(response: 0.22, dampingFraction: 0.60)) {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.65)) {
                     companionLandingSquashY = 1.0
                 }
-                try? await Task.sleep(for: .milliseconds(160))
+                try? await Task.sleep(for: .milliseconds(240))
                 guard !Task.isCancelled else { return }
 
-                // Phase 3: Leave the empty plane visibly parked on the runway while character leaps UP & OUT of the cockpit!
+                // Phase 3: Leave the empty plane visibly parked on the runway while character calmly hops OUT of the cockpit!
                 parkedPlaneX = -10
                 parkedPlaneY = clampedY
                 parkedPlaneOpacity = 1.0
                 parkedPlaneVisible = true
 
                 companionMode = .walking
-                withAnimation(.easeOut(duration: 0.22)) {
-                    companionHopY = -22
+                withAnimation(.easeOut(duration: 0.34)) {
+                    companionHopY = -20
                     companionX = 24
                 }
-                try? await Task.sleep(for: .milliseconds(225))
+                try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
 
-                // Character lands on its feet with a cute squash while the empty plane taxis gently off-screen!
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.62)) {
+                // Character lands softly while the empty plane gently taxis away off-screen!
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.68)) {
                     companionHopY = 0
-                    companionLandingSquashY = 0.90
+                    companionLandingSquashY = 0.92
                 }
-                withAnimation(.easeIn(duration: 0.58)) {
+                withAnimation(.easeInOut(duration: 0.88)) {
                     parkedPlaneX = -118
                     parkedPlaneOpacity = 0.0
                 }
-                try? await Task.sleep(for: .milliseconds(140))
+                try? await Task.sleep(for: .milliseconds(210))
                 guard !Task.isCancelled else { return }
-                withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.75)) {
                     companionLandingSquashY = 1.0
                 }
 
-                // Phase 4: Take 2 visible walking steps into place beside the message
-                withAnimation(.easeInOut(duration: 0.42)) {
+                // Phase 4: Take calm walking steps into place beside the message (0.68s)
+                withAnimation(.easeInOut(duration: 0.68)) {
                     companionX = desiredX
                 }
-                try? await Task.sleep(for: .milliseconds(440))
+                try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled else { return }
                 parkedPlaneVisible = false
                 companionMode = .standing
             }
         } else {
-            // Nearby message -> natural-paced multi-step walk so alternating paws & weight transfer are clearly visible!
+            // Nearby message -> calm, readable multi-step walk (~1.5x slower)
             companionMode = .walking
-            let walkSecs = min(1.10, max(0.72, Double(viewportDistance) / 210.0))
+            let walkSecs = min(1.65, max(1.10, Double(viewportDistance) / 140.0))
             companionMoveTask = Task { @MainActor in
                 withAnimation(.easeInOut(duration: walkSecs)) {
                     companionX = desiredX
                     companionY = clampedY
                 }
-                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 30))
+                try? await Task.sleep(for: .milliseconds(Int(walkSecs * 1000) + 50))
                 guard !Task.isCancelled else { return }
                 companionMode = .standing
             }
@@ -468,11 +532,11 @@ struct ChatView: View {
             let scanOffsets: [CGFloat] = [0, 26, 52, 22]
             var idx = 0
             while !Task.isCancelled && companionMode == .inspecting {
-                withAnimation(.easeInOut(duration: 0.65)) {
+                withAnimation(.easeInOut(duration: 0.98)) {
                     companionScanOffsetY = scanOffsets[idx % scanOffsets.count]
                 }
                 idx += 1
-                try? await Task.sleep(for: .milliseconds(720))
+                try? await Task.sleep(for: .milliseconds(1150))
             }
             withAnimation(.easeOut(duration: 0.25)) {
                 companionScanOffsetY = 0
@@ -551,6 +615,7 @@ struct ChatView: View {
                                     value: [
                                         CompanionAnchor(
                                             id: "photo-\(message.id)",
+                                            minX: geo.frame(in: .named("chat-stage")).minX,
                                             minY: geo.frame(in: .named("chat-stage")).minY,
                                             mood: .inspect,
                                             messageIndex: index,
@@ -588,6 +653,7 @@ struct ChatView: View {
                                     value: [
                                         CompanionAnchor(
                                             id: message.id,
+                                            minX: geo.frame(in: .named("chat-stage")).minX,
                                             minY: geo.frame(in: .named("chat-stage")).minY,
                                             mood: mood,
                                             messageIndex: index
@@ -827,6 +893,7 @@ struct ChatView: View {
                             value: [
                                 CompanionAnchor(
                                     id: "busy-indicator",
+                                    minX: geo.frame(in: .named("chat-stage")).minX,
                                     minY: geo.frame(in: .named("chat-stage")).minY,
                                     mood: .think,
                                     messageIndex: appState.messages.count
@@ -1194,6 +1261,7 @@ private struct TopProgressiveBlurOverlay: View {
 
 private struct CompanionAnchor: Equatable {
     let id: String
+    var minX: CGFloat = 0
     let minY: CGFloat
     let mood: MascotMood
     var messageIndex: Int = 0
