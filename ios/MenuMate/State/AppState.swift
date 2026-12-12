@@ -66,6 +66,51 @@ final class AppState {
 
     private var didBootstrap = false
     private let client = SupabaseClient.shared
+    private let ocrBlocksStorageKey = "menumate-ocr-blocks-by-scan-v1"
+    private var ocrBlocksByScanId: [String: [OCRTextBlock]] = {
+        guard let data = UserDefaults.standard.data(forKey: "menumate-ocr-blocks-by-scan-v1"),
+              let decoded = try? JSONDecoder().decode([String: [OCRTextBlock]].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }()
+
+    private func saveOCRBlocks(_ blocks: [OCRTextBlock], for scanId: String) {
+        guard !blocks.isEmpty, !scanId.isEmpty else { return }
+        ocrBlocksByScanId[scanId] = blocks
+        // Keep cache bounded to the most recent 10 scans.
+        if ocrBlocksByScanId.count > 10, let firstKey = ocrBlocksByScanId.keys.first, firstKey != scanId {
+            ocrBlocksByScanId.removeValue(forKey: firstKey)
+        }
+        if let data = try? JSONEncoder().encode(ocrBlocksByScanId) {
+            UserDefaults.standard.set(data, forKey: ocrBlocksStorageKey)
+        }
+    }
+    private let hiddenScansStorageKey = "menumate-hidden-unreliable-scans-v1"
+
+    private var hiddenUnreliableScanIds: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: hiddenScansStorageKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: hiddenScansStorageKey) }
+    }
+
+    private func markScanUnreliable(_ scanId: String?) {
+        guard let scanId, !scanId.isEmpty else { return }
+        var ids = hiddenUnreliableScanIds
+        ids.insert(scanId)
+        hiddenUnreliableScanIds = ids
+    }
+
+    private func serverShownIndices(for picks: [DishPick], grounding: MenuGroundingOutcome) -> [Int] {
+        var out = Set(grounding.removedServerIndices)
+        for pick in picks {
+            if pick.index >= 0 && pick.index < grounding.serverIndexByClientIndex.count {
+                out.insert(grounding.serverIndexByClientIndex[pick.index])
+            } else {
+                out.insert(pick.index)
+            }
+        }
+        return Array(out).sorted()
+    }
 
     var isGuest: Bool {
         session?.user.isGuest ?? true
@@ -357,10 +402,43 @@ final class AppState {
                             L10n.t("Could not pick new dishes.", ru: "Не удалось подобрать другие блюда.", ko: "다른 요리를 고르지 못했습니다.")
                         )
                     }
-                    let result = filteringUnsafePicks(rawRepickResult)
+                    let cachedBlocks = ocrBlocksByScanId[scanId] ?? []
+                    let repickGrounding: MenuGroundingOutcome
+                    if cachedBlocks.isEmpty {
+                        let identity = Array(0..<rawRepickResult.dishes.count)
+                        repickGrounding = MenuGroundingOutcome(
+                            result: rawRepickResult,
+                            removedDishes: 0,
+                            clearedPrices: 0,
+                            unreliable: false,
+                            serverIndexByClientIndex: identity,
+                            removedServerIndices: []
+                        )
+                    } else {
+                        repickGrounding = MenuGroundingVerifier.verify(result: rawRepickResult, ocrBlocks: cachedBlocks)
+                    }
+                    if repickGrounding.unreliable {
+                        markScanUnreliable(newScanId)
+                        busyLabel = nil
+                        Haptics.warning()
+                        await appendAssistantMessage(
+                            ChatMessage(
+                                role: .assistant,
+                                text: unreadableMenuPrompt(),
+                                mood: .warn
+                            )
+                        )
+                        persistChat()
+                        return
+                    }
+                    if !cachedBlocks.isEmpty {
+                        saveOCRBlocks(cachedBlocks, for: newScanId)
+                    }
+                    let result = filteringUnsafePicks(repickGrounding.result)
                     chatContext.dish = nil
                     chatContext.scanId = newScanId
-                    chatContext.shown = (chatContext.shown ?? []) + result.topPicks.map(\.index)
+                    let newlyShownServer = serverShownIndices(for: result.topPicks, grounding: repickGrounding)
+                    chatContext.shown = Array(Set((chatContext.shown ?? []) + newlyShownServer)).sorted()
                     busyLabel = nil
                     let noMatches = result.topPicks.isEmpty
                     await appendAssistantMessage(
@@ -444,10 +522,24 @@ final class AppState {
             ))
             return
         }
-        await scanMenu(jpegData: prepared.jpegData, isSample: false, ocrLines: prepared.ocrLines)
+        if !prepared.hasReadableMenuText {
+            clearQuickReplies()
+            messages.append(ChatMessage(role: .user, imageJPEG: prepared.jpegData))
+            Haptics.warning()
+            await appendAssistantMessage(
+                ChatMessage(
+                    role: .assistant,
+                    text: unreadableMenuPrompt(),
+                    mood: .warn
+                )
+            )
+            persistChat()
+            return
+        }
+        await scanMenu(jpegData: prepared.jpegData, isSample: false, ocrBlocks: prepared.ocrBlocks)
     }
 
-    func scanMenu(jpegData: Data, isSample: Bool, ocrLines: [String] = []) async {
+    func scanMenu(jpegData: Data, isSample: Bool, ocrBlocks: [OCRTextBlock] = []) async {
         guard busyLabel == nil else { return }
         clearQuickReplies()
         messages.append(ChatMessage(role: .user, imageJPEG: jpegData))
@@ -469,9 +561,10 @@ final class AppState {
             let sess = try await client.ensureSession()
             self.session = sess
             let objectPath = try await client.uploadMenuImage(userId: sess.user.id, jpegData: jpegData)
-            let rec = try await client.invokeRecommend(path: objectPath, sample: isSample, ocrLines: ocrLines)
+            let rec = try await client.invokeRecommend(path: objectPath, sample: isSample, ocrLines: ocrBlocks.map(\.text))
 
             if rec.unreadable == true || rec.result?.unreadable == true {
+                markScanUnreliable(rec.scanId)
                 statusTask.cancel()
                 busyLabel = nil
                 Haptics.warning()
@@ -494,12 +587,21 @@ final class AppState {
 
             let grounding: MenuGroundingOutcome
             if isSample {
-                grounding = MenuGroundingOutcome(result: rawResult, removedDishes: 0, clearedPrices: 0, unreliable: false)
+                let identity = Array(0..<rawResult.dishes.count)
+                grounding = MenuGroundingOutcome(
+                    result: rawResult,
+                    removedDishes: 0,
+                    clearedPrices: 0,
+                    unreliable: false,
+                    serverIndexByClientIndex: identity,
+                    removedServerIndices: []
+                )
             } else {
-                grounding = MenuGroundingVerifier.verify(result: rawResult, ocrLines: ocrLines)
+                grounding = MenuGroundingVerifier.verify(result: rawResult, ocrBlocks: ocrBlocks)
             }
 
             if grounding.unreliable {
+                markScanUnreliable(scanId)
                 statusTask.cancel()
                 busyLabel = nil
                 Haptics.warning()
@@ -512,6 +614,10 @@ final class AppState {
                 )
                 persistChat()
                 return
+            }
+
+            if !ocrBlocks.isEmpty {
+                saveOCRBlocks(ocrBlocks, for: scanId)
             }
 
             let result = filteringUnsafePicks(grounding.result)
@@ -527,7 +633,7 @@ final class AppState {
                 country: result.country,
                 language: result.restaurantLanguage,
                 scanId: scanId,
-                shown: result.topPicks.map(\.index)
+                shown: serverShownIndices(for: result.topPicks, grounding: grounding)
             )
 
             let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
@@ -687,7 +793,16 @@ final class AppState {
             async let s = client.fetchScans(limit: 20)
             async let o = client.fetchOrders(limit: 30)
             let (fetchedScans, fetchedOrders) = try await (s, o)
-            self.scans = fetchedScans
+            let hidden = hiddenUnreliableScanIds
+            self.scans = fetchedScans.compactMap { record in
+                guard !hidden.contains(record.id) else { return nil }
+                guard let blocks = ocrBlocksByScanId[record.id], let raw = record.result else {
+                    return record
+                }
+                let verified = MenuGroundingVerifier.verify(result: raw, ocrBlocks: blocks)
+                guard !verified.unreliable else { return nil }
+                return ScanRecord(id: record.id, createdAt: record.createdAt, result: verified.result)
+            }
             self.orders = fetchedOrders
         } catch {
             // Non-fatal
