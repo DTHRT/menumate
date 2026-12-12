@@ -22,8 +22,9 @@ struct TasteProfileView: View {
                             MascotView(
                                 character: appState.selectedMascot,
                                 mood: savedToast ? .celebrate : .happy,
-                                size: 60,
-                                animated: true
+                                size: 68,
+                                animated: true,
+                                shape: .plain
                             )
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("\(appState.selectedMascot.displayName) · \(appState.selectedMascot.species)")

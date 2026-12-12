@@ -114,8 +114,9 @@ struct ChatView: View {
                                 MascotView(
                                     character: appState.selectedMascot,
                                     mood: headerMood,
-                                    size: 46,
-                                    animated: true
+                                    size: 54,
+                                    animated: true,
+                                    shape: .plain
                                 )
                                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 6, y: 2)
 
@@ -276,10 +277,11 @@ struct ChatView: View {
                     MascotView(
                         character: appState.selectedMascot,
                         mood: mood,
-                        size: 44,
-                        animated: message.id == appState.messages.last?.id
+                        size: 56,
+                        animated: message.id == appState.messages.last?.id,
+                        shape: .plain
                     )
-                    .padding(.top, 2)
+                    .padding(.top, 0)
 
                     VStack(alignment: .leading, spacing: 10) {
                         if !shownText.isEmpty || isStreaming {
@@ -501,8 +503,9 @@ struct ChatView: View {
             MascotView(
                 character: appState.selectedMascot,
                 mood: .think,
-                size: 48,
-                animated: true
+                size: 58,
+                animated: true,
+                shape: .plain
             )
             HStack(spacing: 8) {
                 ProgressView()
