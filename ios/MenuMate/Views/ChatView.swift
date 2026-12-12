@@ -46,7 +46,7 @@ struct ChatView: View {
                                     .id("bottom-anchor")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 12)
+                            .padding(.top, 96)
                         }
                         .scrollDismissesKeyboard(.interactively)
                         .mmChatScrollTracking(
@@ -101,49 +101,74 @@ struct ChatView: View {
                     .animation(.easeOut(duration: 0.2), value: isNearBottom)
                 }
             }
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    TopProgressiveBlurOverlay()
+
+                    ZStack {
+                        Button {
+                            Haptics.light()
+                            appState.showMascotPicker = true
+                        } label: {
+                            VStack(spacing: 3) {
+                                MascotView(
+                                    character: appState.selectedMascot,
+                                    mood: headerMood,
+                                    size: 46,
+                                    animated: true
+                                )
+                                .shadow(color: Theme.greenDark.opacity(0.14), radius: 6, y: 2)
+
+                                HStack(spacing: 3) {
+                                    Text(appState.selectedMascot.displayName)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(Theme.textSecondary.opacity(0.75))
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Color.white.opacity(0.7), lineWidth: 0.75)
+                                )
+                            }
+                        }
+                        .buttonStyle(BouncyButtonStyle(scale: 0.94))
+                        .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
+
+                        if appState.onboardingStep == 3 {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    Haptics.light()
+                                    isAutoScrollEnabled = true
+                                    appState.startNewChat()
+                                } label: {
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(Theme.greenDark)
+                                        .frame(width: 38, height: 38)
+                                        .mmGlassCircle(interactive: true)
+                                }
+                                .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                                .accessibilityLabel("New chat")
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 composerBar
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
                     .padding(.bottom, 10)
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Button {
-                        Haptics.light()
-                        appState.showMascotPicker = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            MascotView(
-                                character: appState.selectedMascot,
-                                mood: headerMood,
-                                size: 32,
-                                animated: true
-                            )
-                            Text("MenuMate")
-                                .font(.headline.weight(.bold))
-                                .foregroundStyle(Theme.greenDark)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Switch mascot (\(appState.selectedMascot.displayName))")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if appState.onboardingStep == 3 {
-                        Button {
-                            Haptics.light()
-                            isAutoScrollEnabled = true
-                            appState.startNewChat()
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Theme.greenDark)
-                        }
-                        .accessibilityLabel("New chat")
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -774,5 +799,56 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+/// Progressive Apple-style feathered blur + soft surface fade at the top of the chat
+/// so messages dissolve smoothly under the header with no hard translucent bar seam.
+private struct TopProgressiveBlurOverlay: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black.opacity(0.92), location: 0.52),
+                            .init(color: .black.opacity(0.45), location: 0.78),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            Rectangle()
+                .fill(.regularMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black.opacity(0.85), location: 0.42),
+                            .init(color: .clear, location: 0.78)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.surface.opacity(0.94), location: 0.0),
+                    .init(color: Theme.surface.opacity(0.76), location: 0.48),
+                    .init(color: Theme.surface.opacity(0.28), location: 0.78),
+                    .init(color: Theme.surface.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(height: 158)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 }

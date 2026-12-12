@@ -44,7 +44,7 @@ struct RootTabView: View {
 
             TasteProfileView(appState: appState)
                 .tabItem {
-                    Label("My Taste", systemImage: "slider.horizontal.3")
+                    Label("Settings", systemImage: "gearshape")
                 }
                 .tag(AppTab.taste)
         }

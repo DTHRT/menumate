@@ -45,37 +45,46 @@ struct MascotPickerView: View {
 
                 Spacer(minLength: 4)
 
-                // Floating frameless transparent character hero — no square box or pose pills
+                // Floating frameless transparent character hero — fixed stage + text heights so layout never jumps
                 VStack(spacing: 14) {
-                    MascotView(
-                        character: selected,
-                        mood: .happy,
-                        size: 250,
-                        animated: true,
-                        shape: .plain
-                    )
-                    .id(selected.rawValue)
-                    .transition(.scale(scale: 0.88).combined(with: .opacity))
+                    ZStack {
+                        MascotView(
+                            character: selected,
+                            mood: .happy,
+                            size: 240,
+                            animated: true,
+                            shape: .plain
+                        )
+                        .id(selected.rawValue)
+                        .transition(.scale(scale: 0.90).combined(with: .opacity))
+                    }
+                    .frame(width: 248, height: 248)
 
                     VStack(spacing: 6) {
                         HStack(spacing: 8) {
                             Text(selected.displayName)
                                 .font(.largeTitle.weight(.heavy))
                                 .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1)
                             Text(selected.species)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(Theme.greenDark)
+                                .lineLimit(1)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .mmGlassCapsule(tint: Theme.green.opacity(0.14))
                         }
+                        .frame(height: 44)
+
                         Text(selected.tagline)
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44, alignment: .top)
                             .padding(.horizontal, 32)
                     }
+                    .frame(height: 96, alignment: .top)
                 }
 
                 Spacer(minLength: 8)
