@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { offlineReply } from "./offline.ts";
+import { reconcileOnboarding } from "./onboarding.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -84,7 +85,7 @@ Deno.serve(async (req) => {
       context.scanId ? "A menu has been scanned and the user sees top picks from it, so new picks from the same menu are possible (use repick)." : "",
       context.country ? `Last scanned menu was from: ${context.country} (${context.language || ""}).` : "",
       task === "onboard"
-        ? "TASK: The messages are the onboarding Q&A. Build the user's profile from their answers (unknown spice -> 1) and return it in profile_update. reply: ONE ultra-short line (<=18 words) summarizing saved taste + inviting them to snap a menu (e.g. 'Saved: noodles & grill, mild spice, no shellfish. Snap any menu 📸'). quick_replies: []"
+        ? "TASK: The messages are the onboarding Q&A. Build the user's profile from their answers (unknown spice -> 1) and return it in profile_update. Do not claim that anything was saved. quick_replies: []"
         : "",
     ].filter(Boolean).join("\n");
 
@@ -107,14 +108,31 @@ Deno.serve(async (req) => {
     });
     // deno-lint-ignore no-explicit-any
     let out: any;
-    if (ai.ok) out = JSON.parse((await ai.json()).choices[0].message.content);
+    if (ai.ok) {
+      const content = (await ai.json()).choices?.[0]?.message?.content;
+      out = typeof content === "string" && content.trim() ? JSON.parse(content) : null;
+    }
     else {
       console.error("OpenAI error", ai.status, (await ai.text()).slice(0, 300));
       out = offlineReply(task, messages, context, profile, user_language);
     }
 
     let saved = false;
-    const pu = out.profile_update;
+    const lang = String(user_language).trim().toLowerCase();
+    const onboardingError = lang === "korean" ? "취향을 확인하지 못했어요. 설정에서 알레르기와 식단을 확인해 주세요."
+      : lang === "russian" ? "Не удалось подтвердить предпочтения. Проверьте аллергии и диету в настройках."
+      : "Couldn’t confirm your preferences. Review your allergies and diet in Settings.";
+    let pu = out?.profile_update;
+    if (task === "onboard" && ai.ok) {
+      pu = typeof out?.reply === "string" && out.reply.trim()
+        ? reconcileOnboarding(
+          messages.filter((message: { role: string }) => message.role === "user")
+            .map((message: { content: unknown }) => typeof message.content === "string" ? message.content : ""),
+          pu,
+        )
+        : null;
+    }
+    if (task === "onboard" && !pu) return json({ error: onboardingError }, 422);
     if (pu && typeof pu === "object") {
       const row = {
         id: user.id,
@@ -128,6 +146,13 @@ Deno.serve(async (req) => {
       };
       const { error } = await supabase.from("profiles").upsert(row);
       saved = !error;
+    }
+    if (task === "onboard") {
+      if (!saved) return json({ error: onboardingError }, 503);
+      const reply = lang === "korean" ? "취향을 저장했어요. 설정에서 확인할 수 있어요."
+        : lang === "russian" ? "Предпочтения сохранены. Их можно проверить в настройках."
+        : "Preferences saved. You can review them in Settings.";
+      return json({ reply, quick_replies: [], profile_saved: true, repick: null });
     }
     return json({
       reply: String(out.reply ?? ""),

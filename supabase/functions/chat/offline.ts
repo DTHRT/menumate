@@ -1,3 +1,5 @@
+import { reconcileOnboarding } from "./onboarding.ts";
+
 // Template replies used when OpenAI is unavailable, so the demo keeps working.
 type P = { spice?: number; allergies?: string[]; diet?: string; favorites?: string[]; dislikes?: string[]; notes?: string } | null;
 type Dish = { original_name?: string; english_name?: string; localized_name?: string };
@@ -104,13 +106,11 @@ export function offlineReply(task: string, messages: { role: string; content: st
   const lang = String(userLanguage || "").trim().toLowerCase();
   if (task === "onboard") {
     const p = parseProfile(users, null);
-    if (lang === "russian") {
-      return { reply: `Сохранил предпочтения! Можно менять в любой момент прямо в чате. Теперь сфотографируй меню 📸`, quick_replies: [], profile_update: p };
-    }
-    if (lang === "korean") {
-      return { reply: `취향을 저장했어요! 언제든 채팅에서 바꿀 수 있어요. 이제 메뉴판을 찍어주세요 📸`, quick_replies: [], profile_update: p };
-    }
-    return { reply: `Saved! ${summary(p)}. You can change your preferences anytime, just tell me in the chat. Now snap a photo of a menu 📸`, quick_replies: [], profile_update: p };
+    return {
+      reply: "",
+      quick_replies: [],
+      profile_update: reconcileOnboarding(users, { ...p, allergies: [], diet: "none" }),
+    };
   }
   if (context.scanId && /other|different|another|else|more options|instead|soup|noodle|rice|stew|другие|друго|ещё|еще|покажи|хочу|суп|лапш|рис|다른|국물/i.test(last))
     return {
