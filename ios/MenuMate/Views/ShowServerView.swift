@@ -45,8 +45,11 @@ struct ShowServerView: View {
         if isMultiOrder {
             lines.append(greetingText)
             for item in items {
-                let portionPart = (item.dish.portion?.isEmpty == false) ? " (\(item.dish.portion!))" : ""
-                lines.append("• \(item.dish.originalName)\(portionPart) × \(item.quantity)")
+                // Keep the original menu dish name and its printed size/portion, plus price when available,
+                // so the server always sees the exact size even across multiple portions.
+                let title = item.dish.serverOrderTitle
+                let pricePart = item.dish.price.isEmpty ? "" : " — \(item.dish.price)"
+                lines.append("• \(title)\(pricePart) × \(item.quantity)")
             }
             if !allergies.isEmpty {
                 if language == "Korean" {
@@ -58,7 +61,7 @@ struct ShowServerView: View {
             }
             lines.append(thanksText)
         } else if let dish = items.first?.dish {
-            lines.append(dish.originalName)
+            lines.append(dish.serverOrderTitle)
             if let language, let phrase = TasteOptions.pleasePhrase[language] {
                 lines.append(phrase)
             }
@@ -104,7 +107,7 @@ struct ShowServerView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.textSecondary)
 
-            Text(dish.originalName)
+            Text(dish.serverOrderTitle)
                 .font(.system(size: 52, weight: .heavy, design: .rounded))
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.5)
@@ -291,9 +294,9 @@ struct ShowServerView: View {
                     .multilineTextAlignment(.center)
             }
             Text(L10n.t(
-                "I'm allergic to \(allergies.joined(separator: ", ").lowercased()). Can you leave it out?",
-                ru: "У меня аллергия на \(allergies.joined(separator: ", ").lowercased()). Можно убрать из блюда?",
-                ko: "\(allergies.joined(separator: ", ").lowercased()) 알레르기가 있어요. 빼 주실 수 있나요?"
+                "I'm allergic to \(TasteOptions.localizedAllergenList(allergies)). Can you leave it out?",
+                ru: "У меня аллергия на \(TasteOptions.localizedAllergenList(allergies)). Можно убрать из блюда?",
+                ko: "\(TasteOptions.localizedAllergenList(allergies)) 알레르기가 있어요. 빼 주실 수 있나요?"
             ))
                 .font(.footnote)
                 .foregroundStyle(.red.opacity(0.85))

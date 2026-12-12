@@ -530,7 +530,7 @@ struct TasteProfileView: View {
             return
         }
         spice = p.spice
-        allergiesText = p.allergies.joined(separator: ", ")
+        allergiesText = p.allergies.map { TasteOptions.localizedAllergen($0) }.joined(separator: ", ")
         diet = p.diet.lowercased() == "none" ? "None" : p.diet
         favoritesText = p.favorites.joined(separator: ", ")
         dislikesText = p.dislikes.joined(separator: ", ")
@@ -542,7 +542,7 @@ struct TasteProfileView: View {
         errorMessage = nil
         defer { isSaving = false }
         do {
-            let parsedAllergies = parseAllergies(allergiesText)
+            let parsedAllergies = parseAllergies(allergiesText).map { TasteOptions.canonicalAllergen($0) }
             let parsedFavorites = parseCommaList(favoritesText)
             let parsedDislikes = parseCommaList(dislikesText)
             let updated = Profile(
@@ -556,7 +556,7 @@ struct TasteProfileView: View {
             )
             try await appState.saveProfile(updated)
             syncedProfile = appState.profile
-            allergiesText = parsedAllergies.joined(separator: ", ")
+            allergiesText = parsedAllergies.map { TasteOptions.localizedAllergen($0) }.joined(separator: ", ")
             favoritesText = parsedFavorites.joined(separator: ", ")
             dislikesText = parsedDislikes.joined(separator: ", ")
             Haptics.success()

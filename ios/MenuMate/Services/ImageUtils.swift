@@ -475,10 +475,21 @@ enum MenuGroundingVerifier {
             // 1. Price inside the matched block itself
             prices.formUnion(extractNormalizedPriceTokens(from: [anchor.text]))
 
-            // 2. Price on the same horizontal row to the right (or tightly to the left)
+            // 2. Price on the same horizontal row to the right (supports both tight multi-column
+            //    and wide single-column right-aligned menus, as long as no other non-price block sits between them)
             for other in allBlocks {
                 let dy = abs(other.midY - anchor.midY)
-                let sameRowToRight = dy <= 0.032 && other.minX >= anchor.minX - 0.02 && (other.minX - anchor.maxX) <= 0.22
+                let horizontalGap = other.minX - anchor.maxX
+                var sameRowToRight = dy <= 0.032 && other.minX >= anchor.minX - 0.02 && horizontalGap <= 0.65
+                if sameRowToRight && horizontalGap > 0.22 {
+                    let blockedByAnotherColumn = allBlocks.contains { mid in
+                        abs(mid.midY - anchor.midY) <= 0.032
+                            && mid.minX > anchor.maxX + 0.01
+                            && mid.maxX < other.minX - 0.01
+                            && extractNormalizedPriceTokens(from: [mid.text]).isEmpty
+                    }
+                    if blockedByAnotherColumn { sameRowToRight = false }
+                }
                 // 3. Price directly underneath the dish name (e.g. photo card layout: title above price)
                 let verticalGap = anchor.minY - other.maxY
                 let directlyBelow = abs(other.midX - anchor.midX) <= 0.09 && verticalGap >= -0.015 && verticalGap <= 0.065

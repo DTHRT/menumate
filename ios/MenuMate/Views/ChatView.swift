@@ -126,6 +126,10 @@ struct ChatView: View {
                             }
                         }
                         .onChange(of: appState.messages.count) { _, _ in
+                            // The user's own new message always brings the chat back to the latest reply.
+                            if appState.messages.last?.role == .user {
+                                isAutoScrollEnabled = true
+                            }
                             scheduleScrollToBottom(proxy, animated: true, delayMs: 60)
                         }
                         .onChange(of: appState.busyLabel) { _, _ in
@@ -154,7 +158,10 @@ struct ChatView: View {
                             Button {
                                 Haptics.light()
                                 isAutoScrollEnabled = true
-                                scheduleScrollToBottom(proxy, animated: true, delayMs: 0)
+                                userIsDragging = false
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                                }
                             } label: {
                                 Image(systemName: "arrow.down")
                                     .font(.system(size: 14, weight: .bold))
@@ -163,8 +170,10 @@ struct ChatView: View {
                                     .mmGlassCircle(tint: Theme.green.opacity(0.14), interactive: true)
                             }
                             .buttonStyle(BouncyButtonStyle(scale: 0.92))
+                            .contentShape(Circle())
                             .padding(.trailing, 18)
                             .padding(.bottom, 12)
+                            .zIndex(2)
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
                             .accessibilityLabel(L10n.t("Scroll to latest message", ru: "К последнему сообщению", ko: "최신 메시지로 이동"))
                         }
@@ -785,11 +794,11 @@ struct ChatView: View {
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(Theme.mintGlow)
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text(serveDish.originalName)
+                                    Text(serveDish.serverOrderTitle)
                                         .font(.title3.weight(.bold))
                                         .foregroundStyle(.white)
                                     if !appState.userAllergies.isEmpty {
-                                        Text("+ allergy note")
+                                        Text(L10n.t("+ allergy note", ru: "+ про аллергию", ko: "+ 알레르기 안내"))
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(Color(red: 1.0, green: 0.75, blue: 0.75))
                                     }
@@ -1240,16 +1249,16 @@ struct ChatView: View {
                                         if !hit.isEmpty {
                                             Label(
                                                 L10n.t(
-                                                    "Contains \(hit.joined(separator: ", ").lowercased())",
-                                                    ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
-                                                    ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                                    "Contains \(TasteOptions.localizedAllergenList(hit))",
+                                                    ru: "Содержит: \(TasteOptions.localizedAllergenList(hit))",
+                                                    ko: "포함: \(TasteOptions.localizedAllergenList(hit))"
                                                 ),
                                                 systemImage: "exclamationmark.triangle.fill"
                                             )
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.red)
                                         } else if let dietWarn {
-                                            Label(dietWarn, systemImage: "exclamationmark.triangle.fill")
+                                            Label(TasteOptions.localizedDietWarning(dietWarn), systemImage: "exclamationmark.triangle.fill")
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.orange)
                                         } else if !dish.description.isEmpty {
@@ -1606,9 +1615,9 @@ private struct DishPicksCarouselView: View {
                     if !hit.isEmpty {
                         Label(
                             L10n.t(
-                                "Contains \(hit.joined(separator: ", ").lowercased())",
-                                ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
-                                ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                "Contains \(TasteOptions.localizedAllergenList(hit))",
+                                ru: "Содержит: \(TasteOptions.localizedAllergenList(hit))",
+                                ko: "포함: \(TasteOptions.localizedAllergenList(hit))"
                             ),
                             systemImage: "exclamationmark.triangle.fill"
                         )

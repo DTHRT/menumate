@@ -340,25 +340,54 @@ struct Dish: Codable, Equatable, Hashable {
         return nil
     }
 
+    /// Original menu dish name including its printed portion/size if not already embedded in `originalName`.
+    var serverOrderTitle: String {
+        let trimmedPortion = (portion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPortion.isEmpty else { return originalName }
+        if originalName.localizedCaseInsensitiveContains(trimmedPortion) {
+            return originalName
+        }
+        return "\(originalName) (\(trimmedPortion))"
+    }
+
+    /// Display name including portion/size if not already embedded in `displayName`.
+    @MainActor
+    var displayTitleWithPortion: String {
+        let trimmedPortion = (portion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPortion.isEmpty else { return displayName }
+        if displayName.localizedCaseInsensitiveContains(trimmedPortion) {
+            return displayName
+        }
+        return "\(displayName) (\(trimmedPortion))"
+    }
+
     /// Parses multi-size price strings such as "Single 14,900 / Double 24,900",
     /// "S 8,000 / M 10,000 / L 12,000", or "Regular 9,000 / Large 13,000".
     var portionOptions: [PortionOption] {
         PortionOption.parse(price: price, baseKcal: kcal)
     }
 
+    @MainActor
     func applyingPortion(_ option: PortionOption, language: String?) -> Dish {
         let localTag = option.localLabel(for: language)
         let newOriginal = localTag.isEmpty ? originalName : "\(originalName) (\(localTag))"
         let newEnglish = "\(englishName) (\(option.label))"
+        let newLocalized: String? = {
+            guard let loc = localizedName?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty else { return nil }
+            return "\(loc) (\(option.displayLabel))"
+        }()
         return Dish(
             originalName: newOriginal,
             englishName: newEnglish,
+            localizedName: newLocalized,
             description: description,
             spice: spice,
             price: option.price.isEmpty ? price : option.price,
             allergens: allergens,
             contains: contains,
-            kcal: option.kcal ?? kcal
+            kcal: option.kcal ?? kcal,
+            category: category,
+            portion: localTag.isEmpty ? (option.menuLabel.isEmpty ? option.label : option.menuLabel) : localTag
         )
     }
 }
@@ -369,11 +398,35 @@ struct PortionOption: Identifiable, Equatable, Hashable {
     let id: String
     let canonicalKey: String
     let label: String
+    /// The size exactly as the menu writes it (e.g. "곱빼기").
+    let menuLabel: String
     let price: String
     let kcal: Int?
     let kcalDelta: Int?
 
+    /// Size name in the app language.
+    @MainActor
+    var displayLabel: String {
+        switch canonicalKey {
+        case "single": return L10n.t("Single", ru: "Одинарная", ko: "싱글")
+        case "double": return L10n.t("Double", ru: "Двойная", ko: "더블")
+        case "triple": return L10n.t("Triple", ru: "Тройная", ko: "트리플")
+        case "small": return L10n.t("Small", ru: "Маленькая", ko: "소")
+        case "medium": return L10n.t("Medium", ru: "Средняя", ko: "중")
+        case "regular": return L10n.t("Regular", ru: "Обычная", ko: "보통")
+        case "large": return L10n.t("Large", ru: "Большая", ko: "대")
+        case "xl": return L10n.t("XL", ru: "Очень большая", ko: "특대")
+        case "half": return L10n.t("Half", ru: "Половина", ko: "반")
+        case "full": return L10n.t("Full", ru: "Целая", ko: "한 마리")
+        default: return label
+        }
+    }
+
     func localLabel(for language: String?) -> String {
+        // A size the menu itself writes in its own script is what the server recognises.
+        if menuLabel.unicodeScalars.contains(where: { !$0.isASCII }) {
+            return menuLabel
+        }
         let lang = (language ?? "").lowercased()
         if lang.contains("korean") {
             switch canonicalKey {
@@ -425,6 +478,7 @@ struct PortionOption: Identifiable, Equatable, Hashable {
         struct RawOpt {
             let key: String
             let label: String
+            let menuLabel: String
             let price: String
             let multiplier: Double
         }
@@ -443,7 +497,7 @@ struct PortionOption: Identifiable, Equatable, Hashable {
 
             let (key, display, mult) = normalizeSize(rawLabel)
             guard !key.isEmpty else { continue }
-            parsed.append(RawOpt(key: key, label: display, price: rawPrice, multiplier: mult))
+            parsed.append(RawOpt(key: key, label: display, menuLabel: rawLabel, price: rawPrice, multiplier: mult))
         }
 
         guard parsed.count >= 2 else { return [] }
@@ -467,6 +521,7 @@ struct PortionOption: Identifiable, Equatable, Hashable {
                 id: "\(opt.key)-\(idx)",
                 canonicalKey: opt.key,
                 label: opt.label,
+                menuLabel: opt.menuLabel,
                 price: opt.price,
                 kcal: estKcal,
                 kcalDelta: delta
@@ -1010,6 +1065,85 @@ enum TasteOptions {
         "Italian": "Grazie!",
         "German": "Vielen Dank!"
     ]
+
+    /// Allergen label in the app language. Free-text allergies the user typed are shown as written.
+    @MainActor
+    static func localizedAllergen(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "peanuts": return L10n.t("peanuts", ru: "арахис", ko: "땅콩")
+        case "tree nuts": return L10n.t("tree nuts", ru: "орехи", ko: "견과류")
+        case "shellfish": return L10n.t("shellfish", ru: "морепродукты", ko: "갑각류·조개류")
+        case "fish": return L10n.t("fish", ru: "рыба", ko: "생선")
+        case "dairy": return L10n.t("dairy", ru: "молочные продукты", ko: "유제품")
+        case "eggs": return L10n.t("eggs", ru: "яйца", ko: "계란")
+        case "gluten": return L10n.t("gluten", ru: "глютен", ko: "글루텐")
+        case "soy": return L10n.t("soy", ru: "соя", ko: "대두")
+        case "sesame": return L10n.t("sesame", ru: "кунжут", ko: "참깨")
+        default: return raw.lowercased()
+        }
+    }
+
+    @MainActor
+    static func localizedAllergenList(_ raw: [String]) -> String {
+        raw.map(localizedAllergen).joined(separator: ", ")
+    }
+
+    /// Maps localized RU/KO/EN standard allergen labels back to canonical English server values,
+    /// preserving any custom free-text allergy as typed.
+    static func canonicalAllergen(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "peanuts", "peanut", "арахис", "땅콩": return "Peanuts"
+        case "tree nuts", "nuts", "орехи", "견과류": return "Tree nuts"
+        case "shellfish", "морепродукты", "ракообразные", "моллюски", "갑각류", "갑각류·조개류", "조개류": return "Shellfish"
+        case "fish", "рыба", "생선": return "Fish"
+        case "dairy", "milk", "lactose", "молоко", "молочные продукты", "лактоза", "유제품", "우유": return "Dairy"
+        case "eggs", "egg", "яйца", "яйцо", "계란", "달걀": return "Eggs"
+        case "gluten", "wheat", "глютен", "пшеница", "글루텐", "밀": return "Gluten"
+        case "soy", "соя", "대두", "콩": return "Soy"
+        case "sesame", "кунжут", "참깨": return "Sesame"
+        default: return trimmed
+        }
+    }
+
+    @MainActor
+    static func localizedDietWarning(_ raw: String) -> String {
+        switch raw {
+        case "Not vegan": return L10n.t(raw, ru: "Не веганское", ko: "비건 아님")
+        case "Not vegetarian": return L10n.t(raw, ru: "Не вегетарианское", ko: "채식 아님")
+        case "Not pescatarian": return L10n.t(raw, ru: "Содержит мясо", ko: "육류 포함")
+        case "Contains pork": return L10n.t(raw, ru: "Содержит свинину", ko: "돼지고기 포함")
+        case "Contains beef": return L10n.t(raw, ru: "Содержит говядину", ko: "소고기 포함")
+        default: return raw
+        }
+    }
+
+    /// Menu language name in the app language (the backend returns it in English).
+    @MainActor
+    static func localizedLanguageName(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "korean": return L10n.t("Korean", ru: "корейский", ko: "한국어")
+        case "japanese": return L10n.t("Japanese", ru: "японский", ko: "일본어")
+        case "chinese": return L10n.t("Chinese", ru: "китайский", ko: "중국어")
+        case "thai": return L10n.t("Thai", ru: "тайский", ko: "태국어")
+        case "vietnamese": return L10n.t("Vietnamese", ru: "вьетнамский", ko: "베트남어")
+        case "spanish": return L10n.t("Spanish", ru: "испанский", ko: "스페인어")
+        case "french": return L10n.t("French", ru: "французский", ko: "프랑스어")
+        case "italian": return L10n.t("Italian", ru: "итальянский", ko: "이탈리아어")
+        case "german": return L10n.t("German", ru: "немецкий", ko: "독일어")
+        case "english": return L10n.t("English", ru: "английский", ko: "영어")
+        case "russian": return L10n.t("Russian", ru: "русский", ko: "러시아어")
+        default: return raw
+        }
+    }
+
+    /// Russian plural form for a count: 1 позиция, 2 позиции, 5 позиций.
+    static func ruPlural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let m10 = n % 10, m100 = n % 100
+        if m10 == 1 && m100 != 11 { return one }
+        if (2...4).contains(m10) && !(12...14).contains(m100) { return few }
+        return many
+    }
 
     static let koreanAllergies: [String: String] = [
         "Peanuts": "땅콩",

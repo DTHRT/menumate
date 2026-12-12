@@ -820,18 +820,19 @@ final class AppState {
                 shown: serverShownIndices(for: result.topPicks, grounding: grounding)
             )
 
-            let langPart = result.restaurantLanguage.map { " (\($0))" } ?? ""
+            let langPart = result.restaurantLanguage.map { " (\(TasteOptions.localizedLanguageName($0)))" } ?? ""
+            let ruItems = TasteOptions.ruPlural(result.dishes.count, "позиция", "позиции", "позиций")
             let pickCount = result.topPicks.count
             let scanSummary = pickCount == 0
                 ? L10n.t(
-                    "**Menu items: \(result.dishes.count)**\(langPart) — no recommendations. Check the full menu below.",
-                    ru: "**Позиций в меню: \(result.dishes.count)**\(langPart) — рекомендаций нет. Проверь полное меню ниже.",
-                    ko: "**메뉴 항목: \(result.dishes.count)개**\(langPart) — 추천 메뉴가 없어요. 아래 전체 메뉴를 확인해 주세요."
+                    "**\(result.dishes.count == 1 ? "1 dish" : "\(result.dishes.count) dishes")**\(langPart) — none strictly match your diet/allergies. Check the full menu below.",
+                    ru: "**\(result.dishes.count) \(ruItems)**\(langPart) — ни одна строго не подходит под диету/аллергии. Проверь полное меню ниже.",
+                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 식단/알레르기에 꼭 맞는 요리가 없어요. 아래 전체 메뉴를 확인해 주세요."
                 )
                 : L10n.t(
-                    "**Menu items: \(result.dishes.count)**\(langPart) — your **top \(pickCount)**",
-                    ru: "**Позиций в меню: \(result.dishes.count)**\(langPart) — твои **топ-\(pickCount)**",
-                    ko: "**메뉴 항목: \(result.dishes.count)개**\(langPart) — 추천 **TOP \(pickCount)**"
+                    "**\(result.dishes.count == 1 ? "1 dish" : "\(result.dishes.count) dishes")**\(langPart) — your **top \(pickCount)**",
+                    ru: "**\(result.dishes.count) \(ruItems)**\(langPart) — твои **топ-\(pickCount)**",
+                    ko: "**\(result.dishes.count)개 메뉴**\(langPart) — 추천 **TOP \(pickCount)**"
                 )
             statusTask.cancel()
             busyLabel = nil
@@ -899,13 +900,15 @@ final class AppState {
         chatContext = extra
 
         clearQuickReplies()
+        let displayWithPortion = dish.displayTitleWithPortion
+        let serverWithPortion = dish.serverOrderTitle
         messages.append(
             ChatMessage(
                 role: .user,
                 text: L10n.t(
-                    "I'll order \(dish.displayName) (\(dish.originalName)). How do I order it here?",
-                    ru: "Закажу \(dish.displayName) (\(dish.originalName)). Как это правильно заказать?",
-                    ko: "\(dish.originalName) (\(dish.displayName)) 주문할게요. 여기서 어떻게 주문하면 될까요?"
+                    "I'll order \(displayWithPortion) (\(serverWithPortion)). How do I order it here?",
+                    ru: "Закажу \(displayWithPortion) (\(serverWithPortion)). Как это правильно заказать?",
+                    ko: "\(serverWithPortion) (\(displayWithPortion)) 주문할게요. 여기서 어떻게 주문하면 될까요?"
                 )
             )
         )
@@ -940,7 +943,6 @@ final class AppState {
                         ru: "Сохранил в дневник 📒\n\n\(res.reply)",
                         ko: "다이어리에 저장했어요 📒\n\n\(res.reply)"
                     ) : res.reply,
-                    quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
                     mood: .celebrate
                 )
             )
@@ -949,6 +951,7 @@ final class AppState {
                 ChatMessage(
                     role: .assistant,
                     text: L10n.t("Or show your phone 👇", ru: "Или покажи экран официанту 👇", ko: "또는 직원에게 화면을 보여주세요 👇"),
+                    quickReplies: res.quickReplies.isEmpty ? nil : res.quickReplies,
                     mood: .happy,
                     serveDish: dish,
                     serveLang: selection.scan.result.restaurantLanguage

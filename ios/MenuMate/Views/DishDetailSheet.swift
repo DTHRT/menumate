@@ -96,11 +96,11 @@ struct DishDetailSheet: View {
                                             .foregroundStyle(.red)
                                         let parts = [
                                             hit.isEmpty ? nil : L10n.t(
-                                                "Contains \(hit.joined(separator: ", ").lowercased())",
-                                                ru: "Содержит: \(hit.joined(separator: ", ").lowercased())",
-                                                ko: "포함: \(hit.joined(separator: ", ").lowercased())"
+                                                "Contains \(TasteOptions.localizedAllergenList(hit))",
+                                                ru: "Содержит: \(TasteOptions.localizedAllergenList(hit))",
+                                                ko: "포함: \(TasteOptions.localizedAllergenList(hit))"
                                             ),
-                                            dietWarn
+                                            dietWarn.map(TasteOptions.localizedDietWarning)
                                         ].compactMap { $0 }.joined(separator: " · ")
                                         Text(L10n.t(
                                             "\(parts) — ask staff before ordering.",
@@ -295,12 +295,12 @@ private struct PortionPickerSheet: View {
 
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack(spacing: 6) {
-                                        Text(opt.label)
+                                        Text(opt.displayLabel)
                                             .font(.headline.weight(.bold))
                                             .foregroundStyle(Theme.textPrimary)
 
                                         let local = opt.localLabel(for: language)
-                                        if local != opt.label {
+                                        if local != opt.displayLabel {
                                             Text(local)
                                                 .font(.caption.weight(.medium))
                                                 .foregroundStyle(Theme.textSecondary)
