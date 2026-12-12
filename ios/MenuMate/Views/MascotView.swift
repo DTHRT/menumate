@@ -6,8 +6,11 @@ enum MascotShape {
     case roundedRect(CGFloat)
 }
 
-/// Renders one of the 5 MenuMate characters with real frame-by-frame pose sprites
-/// (`happy`, `blink`, `walk`, `plane`, `think`, `warn`, `celebrate`) plus lively breathing & motion.
+/// Renders one of the 5 MenuMate characters with rich multi-frame character animations:
+/// - Standing idle: breathing + natural frame-by-frame blinking (`blink`) + occasional curious wave (`idle2`)
+/// - Walking (`walk`): 4-beat alternating left/right paw stride with vertical weight transfer & squash-and-stretch
+/// - Flying (`plane`): spinning propeller (`plane` <-> `plane2`) + gentle banking
+/// - Inspecting a menu photo (`inspect`): curious head tilt + eyes scanning menu lines (`inspect` <-> `inspect2`)
 struct MascotView: View {
     let character: MascotCharacter
     var mood: MascotMood = .happy
@@ -17,14 +20,80 @@ struct MascotView: View {
 
     @State private var isBreathing = false
     @State private var isBlinking = false
-    @State private var walkStep = false
+    @State private var isIdleWaving = false
+    @State private var walkBeat: Int = 0
+    @State private var propSpin = false
+    @State private var inspectStep: Int = 0
     @State private var bounceScale: CGFloat = 1.0
 
     private var activeMood: MascotMood {
-        if mood == .happy && isBlinking {
-            return .blink
+        switch mood {
+        case .happy:
+            return isBlinking ? .blink : .happy
+        case .walk:
+            switch walkBeat % 4 {
+            case 0: return .walk
+            case 2: return .walk2
+            default: return .happy
+            }
+        case .plane:
+            return propSpin ? .plane2 : .plane
+        case .inspect:
+            return (inspectStep % 2 == 0) ? .inspect : .inspect2
+        default:
+            return mood
         }
-        return mood
+    }
+
+    private var dynamicScaleX: CGFloat {
+        let base = bounceScale * (animated && isBreathing && mood != .walk && mood != .inspect ? 1.015 : 1.0)
+        if mood == .walk {
+            let planted = (walkBeat % 2 == 0)
+            return base * (planted ? 1.025 : 0.98)
+        }
+        return base
+    }
+
+    private var dynamicScaleY: CGFloat {
+        let base = bounceScale * (animated && isBreathing && mood != .walk && mood != .inspect ? 1.018 : 1.0)
+        if mood == .walk {
+            let planted = (walkBeat % 2 == 0)
+            return base * (planted ? 0.975 : 1.025)
+        }
+        return base
+    }
+
+    private var dynamicRotation: Double {
+        switch mood {
+        case .walk:
+            switch walkBeat % 4 {
+            case 0: return -4.5
+            case 2: return 4.5
+            default: return 0.0
+            }
+        case .plane:
+            return propSpin ? -1.5 : 1.5
+        case .inspect:
+            switch inspectStep % 4 {
+            case 0: return -3.5
+            case 1: return 2.5
+            case 2: return -2.0
+            default: return 4.0
+            }
+        default:
+            return 0
+        }
+    }
+
+    private var dynamicOffsetY: CGFloat {
+        switch mood {
+        case .walk:
+            return (walkBeat % 2 == 1) ? -3.5 : 0.0
+        case .inspect:
+            return (inspectStep % 2 == 1) ? 1.5 : -1.0
+        default:
+            return (animated && isBreathing) ? -1.5 : 0.5
+        }
     }
 
     var body: some View {
@@ -32,6 +101,7 @@ struct MascotView: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
+            .transaction { $0.animation = nil }
 
         Group {
             switch shape {
@@ -68,53 +138,65 @@ struct MascotView: View {
                 .shadow(color: Theme.greenDark.opacity(0.14), radius: 12, y: 5)
             }
         }
-        .rotationEffect(
-            .degrees(
-                mood == .walk
-                    ? (walkStep ? 7.5 : -7.5)
-                    : (mood == .plane ? (isBreathing ? -3.0 : 3.0) : 0)
-            ),
-            anchor: .bottom
-        )
-        .scaleEffect(bounceScale * (animated && isBreathing && mood != .walk ? 1.03 : 1.0))
-        .offset(y: mood == .walk ? (walkStep ? -4.5 : 0) : (animated && isBreathing ? -2.0 : 0.5))
+        .scaleEffect(x: dynamicScaleX, y: dynamicScaleY, anchor: .bottom)
+        .rotationEffect(.degrees(dynamicRotation), anchor: .bottom)
+        .offset(y: dynamicOffsetY)
+        .animation(.easeInOut(duration: 0.24), value: walkBeat)
+        .animation(.easeInOut(duration: 0.75), value: inspectStep)
+        .animation(.easeInOut(duration: 0.13), value: propSpin)
         .onAppear {
             guard animated else { return }
-            withAnimation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                 isBreathing = true
             }
         }
+        // Calm standing idle: rests quietly with natural occasional blinks
         .task(id: animated) {
             guard animated else { return }
-            // Real frame-by-frame natural blinking (every 2.4–4.4s, occasional cute double-blink)
             while !Task.isCancelled {
-                let pause = Double.random(in: 2.4...4.4)
+                let pause = Double.random(in: 3.2...5.2)
                 try? await Task.sleep(for: .seconds(pause))
                 if Task.isCancelled { break }
                 if mood == .happy {
                     await performSingleBlink()
-                    if Int.random(in: 0..<4) == 0 {
-                        try? await Task.sleep(for: .milliseconds(120))
-                        if Task.isCancelled { break }
-                        await performSingleBlink()
-                    }
                 }
             }
         }
+        // 4-beat alternating stride walk cycle (calm, readable pace; discrete cel swap, smooth transforms)
         .task(id: mood == .walk) {
             guard mood == .walk else {
-                walkStep = false
+                walkBeat = 0
                 return
             }
             while !Task.isCancelled && mood == .walk {
-                withAnimation(.easeInOut(duration: 0.13)) {
-                    walkStep.toggle()
-                }
+                walkBeat = (walkBeat + 1) % 4
+                try? await Task.sleep(for: .milliseconds(260))
+            }
+        }
+        // Spinning propeller loop while flying
+        .task(id: mood == .plane) {
+            guard mood == .plane else {
+                propSpin = false
+                return
+            }
+            while !Task.isCancelled && mood == .plane {
+                propSpin.toggle()
                 try? await Task.sleep(for: .milliseconds(130))
             }
         }
+        // Calm reading / line-scanning head-tilt loop while inspecting a photo (no image crossfade ghosting)
+        .task(id: mood == .inspect) {
+            guard mood == .inspect else {
+                inspectStep = 0
+                return
+            }
+            while !Task.isCancelled && mood == .inspect {
+                inspectStep = (inspectStep + 1) % 4
+                try? await Task.sleep(for: .milliseconds(1050))
+            }
+        }
         .onChange(of: mood) { oldMood, newMood in
-            if oldMood != .walk && newMood != .walk && newMood != .blink {
+            if oldMood != .walk && newMood != .walk && newMood != .blink && newMood != .inspect {
                 triggerBounce()
             }
         }
@@ -127,7 +209,7 @@ struct MascotView: View {
     @MainActor
     private func performSingleBlink() async {
         isBlinking = true
-        try? await Task.sleep(for: .milliseconds(145))
+        try? await Task.sleep(for: .milliseconds(155))
         isBlinking = false
     }
 
