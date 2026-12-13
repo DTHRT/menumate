@@ -270,9 +270,6 @@ enum MenuGroundingVerifier {
             )
         }
 
-        let globalOCRPrices = extractNormalizedPriceTokens(from: ocrBlocks.map(\.text))
-        let compactOCRDigits = ocrBlocks.map(\.text).joined(separator: " ").filter { $0.isNumber }
-
         var groundedDishes: [Dish] = []
         var serverIndexByClientIndex: [Int] = []
         var removedServerIndices: [Int] = []
@@ -295,15 +292,10 @@ enum MenuGroundingVerifier {
 
             var verifiedPrice = dish.price
             if !dish.price.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Require local 2D price grounding (same block, same-row right column, or directly below).
+                // Never fall back to unrelated prices elsewhere on the menu.
                 let localPrices = extractLocalPrices(near: matched, allBlocks: ocrBlocks)
-                if !localPrices.isEmpty {
-                    // Dish has a clear printed price next to/below it: require exact match with that local price!
-                    if !isPriceInSet(dish.price, allowedPrices: localPrices) {
-                        verifiedPrice = ""
-                        clearedPrices += 1
-                    }
-                } else if globalOCRPrices.count >= 2,
-                          !isPriceGroundedGlobally(dish.price, ocrPrices: globalOCRPrices, compactOCRDigits: compactOCRDigits) {
+                if localPrices.isEmpty || !isPriceInSet(dish.price, allowedPrices: localPrices) {
                     verifiedPrice = ""
                     clearedPrices += 1
                 }
