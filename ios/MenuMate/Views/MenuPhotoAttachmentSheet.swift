@@ -424,6 +424,8 @@ private struct PhotoGridCell: View {
                             .scaledToFill()
                             .frame(width: side, height: side)
                             .clipped()
+                            // A cropped photo still hit-tests at its full size and would catch taps on its neighbours.
+                            .allowsHitTesting(false)
                     }
                     if isLoading {
                         Color.black.opacity(0.35)
@@ -455,6 +457,7 @@ private struct PhotoGridCell: View {
                 }
             }
             .aspectRatio(1, contentMode: .fit)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -495,9 +498,15 @@ struct MenuPhotoAttachmentOverlay: View {
 
     var body: some View {
         GeometryReader { rootGeo in
-            let screenSize = rootGeo.size
-            let topInset = rootGeo.safeAreaInsets.top
-            let bottomInset = rootGeo.safeAreaInsets.bottom
+            // The content below ignores the safe area, so lay it out against the full screen.
+            let insets = rootGeo.safeAreaInsets
+            let screenSize = CGSize(
+                width: rootGeo.size.width + insets.leading + insets.trailing,
+                height: rootGeo.size.height + insets.top + insets.bottom
+            )
+            let topInset = insets.top
+            let bottomInset = insets.bottom
+            let sideInset = max(insets.leading, insets.trailing)
             let collapsedHeight = min(screenSize.height * 0.62, 540)
             let expandedHeight = screenSize.height - topInset - 14
             let targetHeight = isSheetExpanded ? expandedHeight : collapsedHeight
@@ -516,6 +525,8 @@ struct MenuPhotoAttachmentOverlay: View {
                 // Bottom Sheet Container (Telegram-style 3-column photo grid)
                 VStack(spacing: 0) {
                     sheetGrabberAndHeader
+                        .padding(.horizontal, sideInset)
+                        .contentShape(Rectangle())
                         .gesture(sheetDragGesture)
                     Divider().opacity(0.45)
 
@@ -574,11 +585,12 @@ struct MenuPhotoAttachmentOverlay: View {
                             }
                         }
                         .padding(.bottom, bottomInset + 20)
+                        .padding(.horizontal, sideInset)
                     }
                     .scrollIndicators(.hidden)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: max(260, targetHeight))
+                .frame(height: min(expandedHeight, targetHeight - min(0, dragOffset)))
                 .background(Color(.systemBackground))
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
                 .shadow(color: .black.opacity(0.18), radius: 22, y: -4)
@@ -588,11 +600,12 @@ struct MenuPhotoAttachmentOverlay: View {
 
                 // Hero-expanding Full-Screen Native Camera Overlay
                 if isCameraFullScreen {
-                    expandingCameraLayer(screenSize: screenSize, topInset: topInset, bottomInset: bottomInset)
+                    expandingCameraLayer(screenSize: screenSize, topInset: topInset, bottomInset: bottomInset, sideInset: sideInset)
                 }
             }
             .coordinateSpace(name: "photoSheetRoot")
             .ignoresSafeArea()
+            .statusBarHidden(isCameraFullScreen)
             .onAppear {
                 camera.start()
                 photos.load()
@@ -716,7 +729,8 @@ struct MenuPhotoAttachmentOverlay: View {
     // MARK: - Full-Screen Morphing Camera Layer
 
     @ViewBuilder
-    private func expandingCameraLayer(screenSize: CGSize, topInset: CGFloat, bottomInset: CGFloat) -> some View {
+    private func expandingCameraLayer(screenSize: CGSize, topInset: CGFloat, bottomInset: CGFloat, sideInset: CGFloat) -> some View {
+        let isLandscape = screenSize.width > screenSize.height
         let activeRect = isCameraFullScreen
             ? CGRect(origin: .zero, size: screenSize)
             : cameraTileFrame
@@ -747,7 +761,23 @@ struct MenuPhotoAttachmentOverlay: View {
                             .foregroundStyle(.white.opacity(0.75))
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
+
+                            if camera.authorizationDenied {
+                                Button(L10n.t("Open Settings", ru: "Открыть Настройки", ko: "설정 열기")) {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        UIApplication.shared.open(url)
+                                    }
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                                .background(Theme.green, in: Capsule())
+                                .padding(.top, 4)
+                            }
                         }
+                        // Keeps the message clear of the zoom pills and shutter on a short landscape screen.
+                        .padding(.bottom, isLandscape ? 150 : 0)
                     }
                 }
 
@@ -778,6 +808,7 @@ struct MenuPhotoAttachmentOverlay: View {
                                 basePinchZoom = camera.zoomFactor
                             }
                     )
+                    .allowsHitTesting(camera.isAvailable && camera.isAuthorized)
 
                 // Focus reticle
                 if let pt = focusPoint, focusIndicatorOpacity > 0.01 {
@@ -825,7 +856,7 @@ struct MenuPhotoAttachmentOverlay: View {
                         }
                         .accessibilityLabel(L10n.t("Flash", ru: "Вспышка", ko: "플래시"))
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 20 + sideInset)
                     .padding(.top, topInset + 12)
 
                     Spacer()
@@ -899,8 +930,8 @@ struct MenuPhotoAttachmentOverlay: View {
                         }
                         .accessibilityLabel(L10n.t("Switch camera", ru: "Переключить камеру", ko: "카메라 전환"))
                     }
-                    .padding(.horizontal, 30)
-                    .padding(.bottom, max(bottomInset, 20) + 18)
+                    .padding(.horizontal, 30 + sideInset)
+                    .padding(.bottom, max(bottomInset, 20) + (isLandscape ? 4 : 18))
                 }
                 .opacity(showFullScreenControls ? 1 : 0)
             }
@@ -942,7 +973,7 @@ struct MenuPhotoAttachmentOverlay: View {
                 .foregroundStyle(.secondary)
             Spacer()
             Button(L10n.t("Choose more", ru: "Выбрать ещё", ko: "더 선택")) {
-                showSystemPhotosPicker = true
+                presentLimitedLibraryPicker()
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(Theme.greenDark)
@@ -993,25 +1024,26 @@ struct MenuPhotoAttachmentOverlay: View {
     // MARK: - Actions & Gestures
 
     private var sheetDragGesture: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .named("photoSheetRoot"))
+        // Global space: the header moves with the drag, so local translation would feed back into itself.
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
                 guard !isCameraFullScreen, !isDismissing else { return }
-                dragOffset = max(0, value.translation.height)
+                dragOffset = value.translation.height
             }
             .onEnded { value in
                 guard !isCameraFullScreen, !isDismissing else { return }
                 let dy = value.translation.height
                 let velocity = value.predictedEndTranslation.height - dy
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                    if dy < -70 || velocity < -260 {
+                    // A flick only counts once the finger has clearly moved, so a brush of the handle snaps back.
+                    if dy < -70 || (dy < -40 && velocity < -260) {
                         isSheetExpanded = true
                         dragOffset = 0
-                    } else if dy > 130 || velocity > 380 {
+                    } else if dy > 130 || (dy > 40 && velocity > 380) {
                         if isSheetExpanded && dy < 220 {
                             isSheetExpanded = false
                             dragOffset = 0
                         } else {
-                            dragOffset = 0
                             dismissOverlay()
                         }
                     } else {
@@ -1019,6 +1051,21 @@ struct MenuPhotoAttachmentOverlay: View {
                     }
                 }
             }
+    }
+
+    /// Lets the user extend the limited selection, then refreshes the grid.
+    private func presentLimitedLibraryPicker() {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard var top = scene?.keyWindow?.rootViewController else {
+            showSystemPhotosPicker = true
+            return
+        }
+        while let presented = top.presentedViewController { top = presented }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: top) { _ in
+            Task { @MainActor in photos.fetchAssets() }
+        }
     }
 
     private func openFullScreenCamera() {
