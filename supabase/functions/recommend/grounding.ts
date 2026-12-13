@@ -146,15 +146,15 @@ function findMatchedLineIndices(
 function extractLocalLinePrices(matchedIndices: number[], cleanedLines: string[]): Set<string> {
   const localLines: string[] = [];
   for (const idx of matchedIndices) {
-    // Check the matched line itself first; only include immediate neighbor line if it is a pure price line
-    // (avoiding stealing a price printed on a neighboring dish's row).
+    // Check the matched line itself first; only include the immediately following line (idx + 1)
+    // if it is a pure price line (handles top-to-bottom, left-to-right separate price columns
+    // and price-under-title cards without ever stealing the previous dish's price).
     if (cleanedLines[idx]) localLines.push(cleanedLines[idx]);
-    for (const neighbor of [idx + 1, idx - 1]) {
-      const line = cleanedLines[neighbor];
-      if (!line) continue;
-      const letters = line.replace(/[^\p{L}]/gu, "");
-      if (letters.length <= 2 && /\d{2,}/.test(line)) {
-        localLines.push(line);
+    const nextLine = cleanedLines[idx + 1];
+    if (nextLine) {
+      const letters = nextLine.replace(/[^\p{L}]/gu, "");
+      if (letters.length <= 2 && /\d{2,}/.test(nextLine)) {
+        localLines.push(nextLine);
       }
     }
   }
@@ -186,9 +186,6 @@ export function verifyDishesAgainstOcr<
     };
   }
 
-  const ocrPrices = extractOcrPriceTokens(rawLines);
-  const compactOcrDigits = rawLines.join(" ").replace(/\D/g, "");
-
   const groundedDishes: D[] = [];
   const indexMap = new Map<number, number>();
   let removedDishes = 0;
@@ -204,14 +201,11 @@ export function verifyDishesAgainstOcr<
 
     let nextDish = dish;
     const rawPrice = typeof dish.price === "string" ? dish.price.trim() : "";
-    if (rawPrice && ocrPrices.size >= 2) {
+    if (rawPrice) {
+      // Never fall back to the global menu price pool: an unrelated price elsewhere on the menu
+      // does not prove a price for this dish. Clear the price whenever local grounding is absent or mismatched.
       const localPrices = extractLocalLinePrices(matchedIndices, rawLines);
-      if (localPrices.size > 0) {
-        if (!isPriceGrounded(rawPrice, localPrices, [...localPrices].join(" "))) {
-          nextDish = { ...dish, price: "" };
-          clearedPrices++;
-        }
-      } else if (!isPriceGrounded(rawPrice, ocrPrices, compactOcrDigits)) {
+      if (localPrices.size === 0 || !isPriceGrounded(rawPrice, localPrices, [...localPrices].join(" "))) {
         nextDish = { ...dish, price: "" };
         clearedPrices++;
       }
