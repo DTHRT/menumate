@@ -8,6 +8,7 @@ struct ChatView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
     @State private var showCamera = false
+    @State private var viewingPhoto: ViewedPhoto?
     @State private var expandedMenus: Set<String> = []
     @State private var selectedMenuCategory: [String: MenuCategory] = [:]
     @State private var selectedOrderQuantities: [String: [Int: Int]] = [:]
@@ -261,6 +262,11 @@ struct ChatView: View {
                 CameraPicker { image in
                     isAutoScrollEnabled = true
                     Task { await appState.scanMenu(image: image) }
+                }
+            }
+            .fullScreenCover(item: $viewingPhoto) { item in
+                MenuPhotoViewer(image: item.image) {
+                    viewingPhoto = nil
                 }
             }
         }
@@ -590,33 +596,48 @@ struct ChatView: View {
             HStack {
                 Spacer(minLength: 52)
                 if let jpeg = message.imageJPEG, let uiImage = UIImage(data: jpeg) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: 230, maxHeight: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Theme.green.opacity(0.30), lineWidth: 1)
-                        )
-                        .shadow(color: Theme.greenDark.opacity(0.12), radius: 10, y: 4)
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(
-                                    key: CompanionAnchorKey.self,
-                                    value: [
-                                        CompanionAnchor(
-                                            id: "photo-\(message.id)",
-                                            minX: geo.frame(in: .named("chat-stage")).minX,
-                                            minY: geo.frame(in: .named("chat-stage")).minY,
-                                            mood: .inspect,
-                                            messageIndex: index,
-                                            isPhoto: true
-                                        )
-                                    ]
-                                )
+                    Button {
+                        Haptics.light()
+                        viewingPhoto = ViewedPhoto(id: message.id, image: uiImage)
+                    } label: {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: 230, maxHeight: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(7)
+                                    .background(.black.opacity(0.48), in: Circle())
+                                    .padding(8)
                             }
-                        )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .stroke(Theme.green.opacity(0.30), lineWidth: 1)
+                            )
+                            .shadow(color: Theme.greenDark.opacity(0.12), radius: 10, y: 4)
+                    }
+                    .buttonStyle(BouncyButtonStyle(scale: 0.97))
+                    .accessibilityLabel(L10n.t("View menu photo", ru: "Открыть фото меню", ko: "메뉴 사진 보기"))
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: CompanionAnchorKey.self,
+                                value: [
+                                    CompanionAnchor(
+                                        id: "photo-\(message.id)",
+                                        minX: geo.frame(in: .named("chat-stage")).minX,
+                                        minY: geo.frame(in: .named("chat-stage")).minY,
+                                        mood: .inspect,
+                                        messageIndex: index,
+                                        isPhoto: true
+                                    )
+                                ]
+                            )
+                        }
+                    )
                 } else if let text = message.text {
                     Text(text)
                         .font(.body.weight(.medium))
@@ -1598,5 +1619,225 @@ private struct CompanionAnchorKey: PreferenceKey {
     static var defaultValue: [CompanionAnchor] = []
     static func reduce(value: inout [CompanionAnchor], nextValue: () -> [CompanionAnchor]) {
         value.append(contentsOf: nextValue())
+    }
+}
+
+// MARK: - Full-Screen Zoomable Menu Photo Viewer
+
+private struct ViewedPhoto: Identifiable {
+    let id: String
+    let image: UIImage
+}
+
+private struct MenuPhotoViewer: View {
+    let image: UIImage
+    let onDismiss: () -> Void
+
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var resetTrigger = 0
+    @State private var dragOffsetY: CGFloat = 0
+
+    private var backdropOpacity: Double {
+        let progress = min(1.0, abs(dragOffsetY) / 260.0)
+        return max(0.35, 1.0 - progress * 0.65)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(backdropOpacity)
+                .ignoresSafeArea()
+
+            ZoomablePhotoScrollView(
+                image: image,
+                zoomScale: $zoomScale,
+                resetTrigger: resetTrigger
+            )
+            .ignoresSafeArea()
+            .offset(y: dragOffsetY)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24)
+                    .onChanged { value in
+                        guard zoomScale <= 1.02,
+                              abs(value.translation.height) > abs(value.translation.width) else { return }
+                        dragOffsetY = value.translation.height
+                    }
+                    .onEnded { value in
+                        guard zoomScale <= 1.02 else {
+                            dragOffsetY = 0
+                            return
+                        }
+                        if abs(value.translation.height) > 120 || abs(value.predictedEndTranslation.height) > 260 {
+                            Haptics.light()
+                            onDismiss()
+                        } else {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                dragOffsetY = 0
+                            }
+                        }
+                    }
+            )
+
+            VStack {
+                HStack(spacing: 10) {
+                    if zoomScale > 1.05 {
+                        Button {
+                            Haptics.light()
+                            resetTrigger += 1
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(String(format: "%.1f×", zoomScale))
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                Text("·")
+                                Text(L10n.t("Reset", ru: "Сброс", ko: "원래 크기"))
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .environment(\.colorScheme, .dark)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    }
+
+                    Spacer()
+
+                    Button {
+                        Haptics.light()
+                        onDismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .environment(\.colorScheme, .dark)
+                    }
+                    .accessibilityLabel(L10n.t("Close", ru: "Закрыть", ko: "닫기"))
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+
+                Spacer()
+            }
+            .animation(.easeOut(duration: 0.18), value: zoomScale > 1.05)
+        }
+        .statusBarHidden(false)
+    }
+}
+
+private struct ZoomablePhotoScrollView: UIViewRepresentable {
+    let image: UIImage
+    @Binding var zoomScale: CGFloat
+    let resetTrigger: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(zoomScale: $zoomScale)
+    }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scrollView = CenteringZoomScrollView()
+        scrollView.delegate = context.coordinator
+        scrollView.minimumZoomScale = 1.0
+        scrollView.maximumZoomScale = 6.0
+        scrollView.bouncesZoom = true
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.backgroundColor = .clear
+        scrollView.contentInsetAdjustmentBehavior = .never
+
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        scrollView.addSubview(imageView)
+        scrollView.zoomedImageView = imageView
+        context.coordinator.imageView = imageView
+        context.coordinator.scrollView = scrollView
+
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        scrollView.addGestureRecognizer(doubleTap)
+
+        return scrollView
+    }
+
+    func updateUIView(_ uiView: UIScrollView, context: Context) {
+        if context.coordinator.imageView?.image !== image {
+            context.coordinator.imageView?.image = image
+            uiView.setNeedsLayout()
+        }
+        if context.coordinator.lastResetTrigger != resetTrigger {
+            context.coordinator.lastResetTrigger = resetTrigger
+            uiView.setZoomScale(1.0, animated: true)
+        }
+    }
+
+    final class CenteringZoomScrollView: UIScrollView {
+        weak var zoomedImageView: UIImageView?
+        private var lastBoundsSize: CGSize = .zero
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let imageView = zoomedImageView, bounds.width > 0, bounds.height > 0 else { return }
+            if bounds.size != lastBoundsSize {
+                lastBoundsSize = bounds.size
+                let fitSize = aspectFitSize(for: imageView.image?.size ?? bounds.size, in: bounds.size)
+                zoomScale = 1.0
+                imageView.frame = CGRect(origin: .zero, size: fitSize)
+                contentSize = fitSize
+            }
+            centerImageView()
+        }
+
+        func centerImageView() {
+            guard let imageView = zoomedImageView else { return }
+            let xOffset = max(0, (bounds.width - imageView.frame.width) * 0.5)
+            let yOffset = max(0, (bounds.height - imageView.frame.height) * 0.5)
+            imageView.frame.origin = CGPoint(x: xOffset, y: yOffset)
+        }
+
+        private func aspectFitSize(for imageSize: CGSize, in container: CGSize) -> CGSize {
+            guard imageSize.width > 0, imageSize.height > 0 else { return container }
+            let scale = min(container.width / imageSize.width, container.height / imageSize.height)
+            return CGSize(width: floor(imageSize.width * scale), height: floor(imageSize.height * scale))
+        }
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        @Binding var zoomScale: CGFloat
+        weak var imageView: UIImageView?
+        weak var scrollView: CenteringZoomScrollView?
+        var lastResetTrigger = 0
+
+        init(zoomScale: Binding<CGFloat>) {
+            _zoomScale = zoomScale
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            imageView
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? CenteringZoomScrollView)?.centerImageView()
+            let scale = scrollView.zoomScale
+            DispatchQueue.main.async {
+                self.zoomScale = scale
+            }
+        }
+
+        @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+            guard let scrollView, let imageView else { return }
+            if scrollView.zoomScale > 1.05 {
+                scrollView.setZoomScale(1.0, animated: true)
+            } else {
+                let targetScale: CGFloat = 2.6
+                let point = gesture.location(in: imageView)
+                let width = scrollView.bounds.width / targetScale
+                let height = scrollView.bounds.height / targetScale
+                let rect = CGRect(x: point.x - width * 0.5, y: point.y - height * 0.5, width: width, height: height)
+                scrollView.zoom(to: rect, animated: true)
+            }
+        }
     }
 }
